@@ -2,8 +2,8 @@
 #SBATCH --job-name=plr-train
 #SBATCH --partition=gpunodes
 #SBATCH --gres=gpu:rtx_a4500:1
-#SBATCH -c 8
-#SBATCH --mem=48G
+#SBATCH -c 4
+#SBATCH --mem=24G
 #SBATCH --time=04:00:00
 #SBATCH --array=0-7
 #SBATCH --output=logs/%x-%A_%a.out
