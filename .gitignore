@@ -5,3 +5,5 @@ venv/
 __pycache__/
 *.pyc
 logs/
+.pip_cache/
+.cache/

@@ -3,7 +3,8 @@
 # Creates the venv, installs packages, downloads data + models so GPU jobs need no internet.
 set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VENV_DIR="${VENV_DIR:-$HOME/plr_venv}"
+VENV_DIR="${VENV_DIR:-$REPO_DIR/venv}"
+export PIP_CACHE_DIR="$REPO_DIR/.pip_cache" XDG_CACHE_HOME="$REPO_DIR/.cache"
 PY=""
 for c in python3.12 python3.11 python3.10 python3; do
   if command -v "$c" >/dev/null && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then PY="$c"; break; fi
