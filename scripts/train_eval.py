@@ -74,6 +74,9 @@ def main():
         pol = score_responses(cfg, model, tok, test, use_adapter=True)
         out["eval_s"] = time.perf_counter() - t0
         reward = cfg["beta"] * (pol - ref)
+        out["n_nonfinite_test_scores"] = int((~np.isfinite(reward)).sum())
+        if out["n_nonfinite_test_scores"]:
+            log(f"WARNING {out['n_nonfinite_test_scores']} non-finite test rewards")
         np.save(os.path.join(res_dir, f"{m}_test_reward.npy"), reward)
         out.update(accuracy(reward, z_test, W[tgt], w_pop, cfg["tie_margin"]))
     save_json(out, os.path.join(res_dir, f"{m}.json"))

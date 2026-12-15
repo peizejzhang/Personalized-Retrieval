@@ -42,7 +42,7 @@ def train(cfg, model, tok, records, seed, log=print):
     rng = random.Random(seed)
     idx = list(range(len(records)))
     model.train()
-    step, hist = 0, []
+    step, hist, skipped = 0, [], []
     for ep in range(cfg["epochs"]):
         rng.shuffle(idx)
         for s0 in range(0, len(idx), per_step):
@@ -57,11 +57,22 @@ def train(cfg, model, tok, records, seed, log=print):
                 rc = torch.tensor([refs[i][0] for i in b], device=lp.device)
                 rr = torch.tensor([refs[i][1] for i in b], device=lp.device)
                 loss, margin = dpo_loss(lp[: len(b)], lp[len(b):], rc, rr, cfg["beta"])
+                if not torch.isfinite(loss).all():
+                    # never backprop a NaN/inf loss: it would poison the LoRA weights
+                    skipped.append(dict(step=step + 1, rids=[records[i].get("rid") for i in b],
+                                        policy=lp.detach().float().cpu().tolist(), ref=[refs[i] for i in b]))
+                    log(f"WARNING non-finite loss, skipping micro-batch {skipped[-1]}")
+                    continue
                 (loss.sum() / len(chunk)).backward()
                 tot_loss += loss.sum().item()
                 tot_acc += (margin > 0).float().sum().item()
-            torch.nn.utils.clip_grad_norm_(params, 1.0)
-            opt.step()
+            gn = torch.nn.utils.clip_grad_norm_(params, 1.0)
+            if not torch.isfinite(gn):
+                log(f"WARNING non-finite grad norm at step {step + 1}, skipping update")
+                skipped.append(dict(step=step + 1, grad_norm="non-finite"))
+                opt.zero_grad(set_to_none=True)
+            else:
+                opt.step()
             sched.step()
             step += 1
             hist.append(dict(step=step, epoch=ep, loss=tot_loss / len(chunk), acc=tot_acc / len(chunk)))
@@ -70,4 +81,10 @@ def train(cfg, model, tok, records, seed, log=print):
     if cfg.get("grad_checkpointing"):
         model.gradient_checkpointing_disable()
     model.eval()
+    bad = [n for n, p in model.named_parameters() if p.requires_grad and not torch.isfinite(p).all()]
+    if bad:
+        raise RuntimeError(f"LoRA weights became non-finite after training: {bad[:5]}")
+    if skipped:
+        log(f"skipped {len(skipped)} micro-batches/steps with non-finite values")
+    hist.append(dict(skipped=skipped))
     return hist

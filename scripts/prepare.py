@@ -83,6 +83,9 @@ def main():
         from plr.represent import grad_records
         tok = load_tokenizer(cfg)
         model = add_lora(cfg, load_base(cfg), adapter_path=warm_dir, trainable=True)
+        bad = [n for n, p in model.named_parameters() if p.requires_grad and not torch.isfinite(p).all()]
+        if bad:
+            raise RuntimeError(f"warmup adapter has non-finite weights ({bad[:3]}); delete {warm_dir} and rerun")
         log("gradient features for pool")
         t = {}
         gp, D = grad_records(cfg, model, tok, pool, t, log=log)

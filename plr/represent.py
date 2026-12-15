@@ -71,11 +71,22 @@ def grad_records(cfg, model, tok, records, timing, log=print):
                 model.zero_grad(set_to_none=True)
                 lp = seq_logprob(model, ids, att, m)
                 loss, _ = dpo_loss(lp[0:1], lp[1:2], ref[0:1], ref[1:2], cfg["beta"])
+                if not torch.isfinite(loss).all():
+                    buf[k] = float("nan")  # excluded at retrieval time, counted in the log
+                    continue
                 loss.sum().backward()
                 buf[k] = torch.cat([p.grad.reshape(-1).float() for p in params])
             with timer(timing, "project_s"):
-                out[s0: s0 + len(batch)] = proj.project(buf[: len(batch)]).cpu().numpy()
+                G = buf[: len(batch)]
+                ok = torch.isfinite(G).all(1)
+                P = proj.project(torch.where(ok[:, None], G, torch.zeros_like(G)))
+                P[~ok] = float("nan")
+                out[s0: s0 + len(batch)] = P.cpu().numpy()
             if (s0 // B) % 20 == 0:
                 log(f"grads {s0 + len(batch)}/{len(records)}")
     model.zero_grad(set_to_none=True)
+    bad = int((~np.isfinite(out).all(1)).sum())
+    log(f"non-finite gradient rows: {bad}/{len(records)}")
+    if bad > 0.05 * len(records):
+        raise RuntimeError(f"{bad}/{len(records)} gradient rows non-finite: check the warmup adapter")
     return out, D
