@@ -17,6 +17,10 @@ $ git checkout claude/project-thread-imaioe
 ```
 （PR 合并以后就不用 checkout 这一行了。）
 
+仓库是私有的，`git clone` 会要求输入用户名和密码：
+* Username：`peizejzhang`
+* Password：不是 GitHub 登录密码，而是一个 token。在浏览器打开 https://github.com/settings/tokens?type=beta → Generate new token → Repository access 选 Only select repositories → 选 Personalized-LLM → Permissions 里 Contents 设为 Read-only → 生成后复制，粘贴到 Password（粘贴时屏幕上不显示，是正常的）。
+
 ## 第 2 步：装环境 + 下载数据和模型（只做一次，大约 10–20 分钟）
 ```
 $ bash slurm/setup_env.sh
