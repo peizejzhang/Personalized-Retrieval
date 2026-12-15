@@ -1,0 +1,88 @@
+"""Step 3 (GPU, one job per method): LoRA DPO on D_u* ∪ S, then preference accuracy.
+
+Methods: base (no training), own (D_u* only), random, emb_user, emb_sample,
+grad_user, grad_sample, two_stage.
+"""
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from plr.common import load_config, load_json, load_jsonl, out_dir, save_json, set_seed  # noqa: E402
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--method", required=True)
+    ap.add_argument("overrides", nargs="*")
+    a = ap.parse_args()
+    cfg = load_config(a.config, a.overrides)
+    m = a.method
+    set_seed(cfg["seed"])
+    dd, rep = out_dir(cfg, "data"), out_dir(cfg, "reps")
+    res_dir = out_dir(cfg, "results")
+    stats = load_json(os.path.join(dd, "stats.json"))
+    tgt = stats["target_users"][cfg["target_user_index"]]
+    pool = load_jsonl(os.path.join(dd, "pool.jsonl"))
+    own = load_jsonl(os.path.join(dd, f"own_user{tgt}.jsonl"))
+    test = load_jsonl(os.path.join(dd, "test.jsonl"))
+    W = np.load(os.path.join(dd, "user_weights.npy"))
+    z_test = np.load(os.path.join(dd, "test_z_scores.npy"))
+    w_pop = W[stats_pool_users(stats)].mean(0)
+    ref = np.load(os.path.join(rep, "test_ref_logprobs.npy"))
+
+    from plr import dpo
+    from plr.evaluate import accuracy, score_responses
+    from plr.model import add_lora, load_base, load_tokenizer
+
+    tok = load_tokenizer(cfg)
+    out = dict(method=m, target_user=tgt, K=cfg["K"], model=cfg["model_name"])
+    if m == "base":
+        # pi_theta = pi_ref, so the implicit reward is 0 for every response (chance level).
+        # As an extra reference we also rank responses by the base model's own log-likelihood
+        # (sum and per-token mean); this is NOT the DPO implicit reward.
+        out["implicit_reward"] = accuracy(np.zeros_like(ref), z_test, W[tgt], w_pop, cfg["tie_margin"])
+        out["base_logprob_sum"] = accuracy(ref, z_test, W[tgt], w_pop, cfg["tie_margin"])
+        from plr.model import Encoder
+        enc = Encoder(cfg, tok)
+        ntok = np.array([[len(enc.encode(r["prompt"], y)[0]) - enc.encode(r["prompt"], y)[1] for y in r["responses"]]
+                         for r in test])
+        out["base_logprob_mean"] = accuracy(ref / ntok, z_test, W[tgt], w_pop, cfg["tie_margin"])
+        out["acc_all"] = out["implicit_reward"]["acc_all"]
+    else:
+        train_recs = list(own)
+        if m != "own":
+            sel = load_json(os.path.join(out_dir(cfg, "selections"), f"{m}.json"))
+            by_rid = {r["rid"]: r for r in pool}
+            train_recs += [by_rid[i] for i in sel["rids"]]
+            out["selection_info"] = {k: v for k, v in sel["info"].items() if k not in ("user_ranking", "user_sims")}
+        out["n_train"] = len(train_recs)
+        model = add_lora(cfg, load_base(cfg))
+        t0 = time.perf_counter()
+        hist = dpo.train(cfg, model, tok, train_recs, cfg["seed"], log=log)
+        out["train_s"] = time.perf_counter() - t0
+        out["train_history"] = hist
+        t0 = time.perf_counter()
+        pol = score_responses(cfg, model, tok, test, use_adapter=True)
+        out["eval_s"] = time.perf_counter() - t0
+        reward = cfg["beta"] * (pol - ref)
+        np.save(os.path.join(res_dir, f"{m}_test_reward.npy"), reward)
+        out.update(accuracy(reward, z_test, W[tgt], w_pop, cfg["tie_margin"]))
+    save_json(out, os.path.join(res_dir, f"{m}.json"))
+    log(m, {k: v for k, v in out.items() if k.startswith("acc") or k.startswith("n_")})
+
+
+def stats_pool_users(stats):
+    return list(range(stats["n_pool_users"]))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,81 @@
+"""Record representations.
+
+emb : e_z = E([x; y+]) - E([x; y-]) with a frozen sentence encoder (bge-small-en-v1.5).
+grad: e_z = R grad_theta l_DPO(theta; z) at a shared warmup checkpoint theta_0, using
+      LoRA parameters only (LESS, Xia et al. 2024); R is a Rademacher JL projection.
+"""
+import numpy as np
+import torch
+
+from .model import Encoder, dpo_loss, seq_logprob
+
+
+def embed_records(cfg, records, timing):
+    from sentence_transformers import SentenceTransformer
+    from .common import timer
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    st = SentenceTransformer(cfg["encoder_name"], device=dev)
+    st.max_seq_length = cfg["encoder_max_len"]
+    texts_c = [r["prompt"] + "\n\n" + r["chosen"] for r in records]
+    texts_r = [r["prompt"] + "\n\n" + r["rejected"] for r in records]
+    with timer(timing, "encode_s"):
+        ec = st.encode(texts_c, batch_size=cfg["encoder_batch"], normalize_embeddings=True, convert_to_numpy=True)
+        er = st.encode(texts_r, batch_size=cfg["encoder_batch"], normalize_embeddings=True, convert_to_numpy=True)
+    return (ec - er).astype(np.float32)
+
+
+class RademacherProjector:
+    """Implicit d x D matrix with entries +-1/sqrt(d), generated chunk by chunk from a
+    fixed seed so the same R is used for every record and never stored."""
+
+    def __init__(self, D, d, chunk, seed, dev):
+        self.D, self.d, self.chunk, self.seed, self.dev = D, d, chunk, seed, dev
+
+    def block(self, c):
+        g = torch.Generator(device=self.dev)
+        g.manual_seed(self.seed * 1_000_003 + c)
+        n = min(self.chunk, self.D - c * self.chunk)
+        b = torch.randint(0, 2, (n, self.d), generator=g, device=self.dev, dtype=torch.int8)
+        return (b.float() * 2 - 1) / (self.d ** 0.5)
+
+    def project(self, G):
+        """G: (B, D) float32 on dev -> (B, d)."""
+        out = torch.zeros(G.shape[0], self.d, device=self.dev)
+        for c in range((self.D + self.chunk - 1) // self.chunk):
+            s = c * self.chunk
+            out += G[:, s: s + self.chunk] @ self.block(c)
+        return out
+
+
+def grad_records(cfg, model, tok, records, timing, log=print):
+    """Projected per-record DPO-loss gradients w.r.t. LoRA parameters (model = warmup θ0)."""
+    from .common import timer
+
+    enc = Encoder(cfg, tok)
+    model.eval()  # no dropout: deterministic gradient features
+    params = [p for p in model.parameters() if p.requires_grad]
+    D = sum(p.numel() for p in params)
+    dev = params[0].device
+    proj = RademacherProjector(D, cfg["proj_dim"], cfg["proj_chunk"], cfg["seed"], dev)
+    out = np.zeros((len(records), cfg["proj_dim"]), dtype=np.float32)
+    B = cfg["proj_batch"]
+    buf = torch.zeros(B, D, device=dev, dtype=torch.float32)
+    with timer(timing, "grad_s"):
+        for s0 in range(0, len(records), B):
+            batch = records[s0: s0 + B]
+            for k, r in enumerate(batch):
+                ids, att, m = enc.batch([(r["prompt"], r["chosen"]), (r["prompt"], r["rejected"])])
+                with torch.no_grad(), model.disable_adapter():
+                    ref = seq_logprob(model, ids, att, m)
+                model.zero_grad(set_to_none=True)
+                lp = seq_logprob(model, ids, att, m)
+                loss, _ = dpo_loss(lp[0:1], lp[1:2], ref[0:1], ref[1:2], cfg["beta"])
+                loss.sum().backward()
+                buf[k] = torch.cat([p.grad.reshape(-1).float() for p in params])
+            with timer(timing, "project_s"):
+                out[s0: s0 + len(batch)] = proj.project(buf[: len(batch)]).cpu().numpy()
+            if (s0 // B) % 20 == 0:
+                log(f"grads {s0 + len(batch)}/{len(records)}")
+    model.zero_grad(set_to_none=True)
+    return out, D

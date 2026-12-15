@@ -1,0 +1,46 @@
+{
+  "_comment": "Tiny CPU/GPU smoke test with Qwen2.5-0.5B. Finishes in minutes; numbers are meaningless.",
+  "out_dir": "runs/smoke",
+  "data_dir": "data",
+  "seed": 0,
+
+  "n_pool_users": 6,
+  "pool_prompt_limit": 60,
+  "dirichlet_alpha": 0.05,
+  "n_target_users_reserved": 1,
+  "target_user_index": 0,
+  "n_own_pairs": 4,
+  "tie_margin": 0.1,
+  "max_resample": 20,
+  "test_prompt_limit": 3,
+
+  "model_name": "Qwen/Qwen2.5-0.5B-Instruct",
+  "max_prompt_len": 64,
+  "max_resp_len": 64,
+  "lora_r": 8,
+  "lora_alpha": 16,
+  "lora_dropout": 0.05,
+  "lora_targets": ["q_proj", "k_proj", "v_proj", "o_proj"],
+  "beta": 0.1,
+  "lr": 5e-5,
+  "epochs": 1,
+  "pairs_per_step": 4,
+  "micro_pairs": 2,
+  "warmup_ratio": 0.1,
+  "grad_checkpointing": false,
+  "eval_batch": 8,
+
+  "encoder_name": "BAAI/bge-small-en-v1.5",
+  "encoder_max_len": 128,
+  "encoder_batch": 16,
+
+  "lessw_fraction": 0.1,
+  "lessw_epochs": 1,
+  "proj_dim": 64,
+  "proj_chunk": 65536,
+  "proj_batch": 8,
+
+  "K": 12,
+  "two_stage_users": 3,
+  "methods": ["base", "own", "random", "emb_user", "emb_sample", "grad_user", "grad_sample", "two_stage"]
+}
