@@ -107,6 +107,9 @@ def main():
         ep, eq = np.load(os.path.join(rep, "emb_pool.npy")), np.load(os.path.join(rep, f"emb_own_user{tgt}.npy"))
         gp, gq = np.load(os.path.join(rep, "grad_pool.npy")), np.load(os.path.join(rep, f"grad_own_user{tgt}.npy"))
         K = cfg["K"]
+        for nm, X in [("emb_pool", ep), ("emb_own", eq), ("grad_pool", gp), ("grad_own", gq)]:
+            bad = int((~R.finite_rows(X)).sum())
+            log(f"{nm}: {bad}/{len(X)} rows non-finite" + (" (excluded)" if bad else ""))
         W = np.load(os.path.join(dd, "user_weights.npy"))
         out = {}
         rng = np.random.default_rng(cfg["seed"] + 2)
