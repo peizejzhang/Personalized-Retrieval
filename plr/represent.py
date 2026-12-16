@@ -17,8 +17,9 @@ def embed_records(cfg, records, timing):
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     st = SentenceTransformer(cfg["encoder_name"], device=dev)
     st.max_seq_length = cfg["encoder_max_len"]
-    texts_c = [r["prompt"] + "\n\n" + r["chosen"] for r in records]
-    texts_r = [r["prompt"] + "\n\n" + r["rejected"] for r in records]
+    pre = (lambda r: r["prompt"] + "\n\n") if cfg.get("emb_variant", "xy") == "xy" else (lambda r: "")
+    texts_c = [pre(r) + r["chosen"] for r in records]
+    texts_r = [pre(r) + r["rejected"] for r in records]
     with timer(timing, "encode_s"):
         ec = st.encode(texts_c, batch_size=cfg["encoder_batch"], normalize_embeddings=True, convert_to_numpy=True)
         er = st.encode(texts_r, batch_size=cfg["encoder_batch"], normalize_embeddings=True, convert_to_numpy=True)

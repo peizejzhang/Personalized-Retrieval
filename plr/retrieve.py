@@ -58,7 +58,7 @@ def sample_level(pool_vecs, q_vecs, K, candidate_ids=None):
     return top, dict(comparisons=int(len(cand) * len(q_vecs)), latency_s=lat)
 
 
-def two_stage(emb_pool, emb_q, grad_pool, grad_q, pool_users, K, n_users):
+def two_stage(emb_pool, emb_q, grad_pool, grad_q, pool_users, K, n_users, rule="max"):
     """Stage 1: shortlist n_users by embedding user-level similarity.
     Stage 2: gradient sample-level top-K among the shortlisted users' records."""
     t = time.perf_counter()
@@ -66,9 +66,10 @@ def two_stage(emb_pool, emb_q, grad_pool, grad_q, pool_users, K, n_users):
     sims = _unit(means) @ _unit(emb_q[finite_rows(emb_q)].mean(0)[None])[0]
     short = users[np.argsort(-sims, kind="stable")[:n_users]]
     cand = np.flatnonzero(np.isin(pool_users, short))
-    sel, info = sample_level(grad_pool, grad_q, K, cand)
+    f = sample_level_mean if rule == "mean" else sample_level
+    sel, info = f(grad_pool, grad_q, K, cand)
     lat = time.perf_counter() - t
-    return sel, dict(comparisons=int(len(users) + len(cand) * len(grad_q)), latency_s=lat,
+    return sel, dict(comparisons=int(len(users) + info["comparisons"]), latency_s=lat,
                      shortlist=short.tolist(), n_candidates=int(len(cand)))
 
 

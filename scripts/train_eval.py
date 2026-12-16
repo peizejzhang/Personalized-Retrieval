@@ -11,7 +11,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from plr.common import load_config, load_json, load_jsonl, out_dir, save_json, set_seed  # noqa: E402
+from plr.common import tagged, load_config, load_json, load_jsonl, out_dir, save_json, set_seed  # noqa: E402
 
 
 def log(*a):
@@ -28,7 +28,7 @@ def main():
     m = a.method
     set_seed(cfg["seed"])
     dd, rep = out_dir(cfg, "data"), out_dir(cfg, "reps")
-    res_dir = out_dir(cfg, "results")
+    res_dir = out_dir(cfg, tagged(cfg, "results"))
     stats = load_json(os.path.join(dd, "stats.json"))
     tgt = stats["target_users"][cfg["target_user_index"]]
     pool = load_jsonl(os.path.join(dd, "pool.jsonl"))
@@ -44,7 +44,8 @@ def main():
     from plr.model import add_lora, load_base, load_tokenizer
 
     tok = load_tokenizer(cfg)
-    out = dict(method=m, target_user=tgt, K=cfg["K"], model=cfg["model_name"])
+    out = dict(method=m, target_user=tgt, K=cfg["K"], model=cfg["model_name"],
+               emb_variant=cfg.get("emb_variant", "xy"), sample_rule=cfg.get("sample_rule", "max"))
     if m == "base":
         # pi_theta = pi_ref, so the implicit reward is 0 for every response (chance level).
         # As an extra reference we also rank responses by the base model's own log-likelihood
@@ -60,7 +61,7 @@ def main():
     else:
         train_recs = list(own)
         if m != "own":
-            sel = load_json(os.path.join(out_dir(cfg, "selections"), f"{m}.json"))
+            sel = load_json(os.path.join(out_dir(cfg, tagged(cfg, "selections")), f"{m}.json"))
             by_rid = {r["rid"]: r for r in pool}
             train_recs += [by_rid[i] for i in sel["rids"]]
             out["selection_info"] = {k: v for k, v in sel["info"].items() if k not in ("user_ranking", "user_sims")}

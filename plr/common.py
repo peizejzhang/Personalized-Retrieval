@@ -79,3 +79,13 @@ def timer(store, key):
     yield
     sync()
     store[key] = store.get(key, 0.0) + time.perf_counter() - t
+
+
+def emb_name(cfg):
+    """'emb' = E([x;y]) differences (v1); 'emb_y' = E(y) differences, responses only (v2)."""
+    return "emb" if cfg.get("emb_variant", "xy") == "xy" else "emb_y"
+
+
+def tagged(cfg, name):
+    """Directory name for selections/results of a retrieval-rule version, e.g. results_v2."""
+    return f"{name}_{cfg['tag']}" if cfg.get("tag") else name

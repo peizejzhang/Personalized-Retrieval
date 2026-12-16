@@ -15,7 +15,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from plr.common import load_config, load_json, load_jsonl, out_dir, save_json, set_seed  # noqa: E402
+from plr.common import emb_name, tagged, load_config, load_json, load_jsonl, out_dir, save_json, set_seed  # noqa: E402
 
 
 def log(*a):
@@ -41,19 +41,20 @@ def main():
     cost = load_json(cost_path) if os.path.exists(cost_path) else {}
 
     # ---------------- embeddings ----------------
-    if "embed" in steps and not os.path.exists(os.path.join(rep, "emb_pool.npy")):
+    E = emb_name(cfg)
+    if "embed" in steps and E not in cost:
         from plr.represent import embed_records
         log("embedding pool + own records")
         t = {}
         ep = embed_records(cfg, pool, t)
         t2 = {}
         eq = embed_records(cfg, own, t2)
-        np.save(os.path.join(rep, "emb_pool.npy"), ep)
-        np.save(os.path.join(rep, f"emb_own_user{tgt}.npy"), eq)
-        cost["emb"] = dict(offline_build_s=t["encode_s"], dim=int(ep.shape[1]),
+        np.save(os.path.join(rep, f"{E}_pool.npy"), ep)
+        np.save(os.path.join(rep, f"{E}_own_user{tgt}.npy"), eq)
+        cost[E] = dict(offline_build_s=t["encode_s"], dim=int(ep.shape[1]),
                            storage_bytes_fp32=int(ep.nbytes), query_build_s=t2["encode_s"])
         save_json(cost, cost_path)
-        log("emb done", cost["emb"])
+        log("emb done", cost[E])
 
     # ---------------- warmup theta_0 ----------------
     warm_dir = os.path.join(rep, "warmup_adapter")
@@ -104,10 +105,13 @@ def main():
     # ---------------- retrieval ----------------
     if "retrieve" in steps:
         from plr import retrieve as R
-        sel_dir = out_dir(cfg, "selections")
+        sel_dir = out_dir(cfg, tagged(cfg, "selections"))
+        rule = cfg.get("sample_rule", "max")
+        sample_fn = R.sample_level_mean if rule == "mean" else R.sample_level
+        log(f"retrieval: embedding={E}, sample rule={rule}, out={sel_dir}")
         pu = np.array([r["user"] for r in pool])
         rids = np.array([r["rid"] for r in pool])
-        ep, eq = np.load(os.path.join(rep, "emb_pool.npy")), np.load(os.path.join(rep, f"emb_own_user{tgt}.npy"))
+        ep, eq = np.load(os.path.join(rep, f"{E}_pool.npy")), np.load(os.path.join(rep, f"{E}_own_user{tgt}.npy"))
         gp, gq = np.load(os.path.join(rep, "grad_pool.npy")), np.load(os.path.join(rep, f"grad_own_user{tgt}.npy"))
         K = cfg["K"]
         for nm, X in [("emb_pool", ep), ("emb_own", eq), ("grad_pool", gp), ("grad_own", gq)]:
@@ -124,8 +128,8 @@ def main():
             sel, info = R.user_level(P, pu, Q, K, np.random.default_rng(cfg["seed"] + 3), cache)
             info["offline_user_mean_s"] = mean_s
             out[f"{name}_user"] = (sel, info)
-            out[f"{name}_sample"] = R.sample_level(P, Q, K)
-        out["two_stage"] = R.two_stage(ep, eq, gp, gq, pu, K, cfg["two_stage_users"])
+            out[f"{name}_sample"] = sample_fn(P, Q, K)
+        out["two_stage"] = R.two_stage(ep, eq, gp, gq, pu, K, cfg["two_stage_users"], rule)
         summary = {}
         wt = W[tgt]
         ztr = np.load(os.path.join(dd, "train_z_scores.npy"))

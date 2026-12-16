@@ -41,6 +41,15 @@ Any config key can be overridden: `python scripts/prepare.py --config configs/pr
 ## Running on the UofT CS Slurm cluster
 See [RUN_ON_SLURM_zh.md](RUN_ON_SLURM_zh.md).
 
+## Retrieval versions
+* **v1** (first preliminary run): embedding `E([x;y+]) − E([x;y−])`, sample-level MaxSim. Results in `runs/prelim/results/`.
+  Re-summarize with `python scripts/summarize.py --config configs/prelim.json tag='""' emb_variant=xy sample_rule=max`.
+* **v2** (current default, agreed 2026-12-16): responses-only embedding `E(y+) − E(y−)`, sample-level mean-sim
+  (cosine to the mean of the target's own vectors), for both representations and for stage 2 of `two_stage`.
+  Results in `runs/prelim/results_v2/`; unchanged methods (base, own, random, grad_user) are reused from v1 in the summary.
+  Run with `bash slurm/run_v2.sh`.
+* `scripts/retrieval_variants.py` (`slurm/variants.sbatch`): retrieval-only diagnostics over representation × scoring rule.
+
 ## Notes / simplifications
 * Gradient features use plain SGD gradients for both pool and query records (LESS uses Adam-preconditioned pool gradients) and a single warmup checkpoint.
 * Warmup uses a random 5% of D_pool (1 epoch); those records stay in the pool.
