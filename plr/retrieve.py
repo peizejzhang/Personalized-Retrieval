@@ -70,3 +70,14 @@ def two_stage(emb_pool, emb_q, grad_pool, grad_q, pool_users, K, n_users):
     lat = time.perf_counter() - t
     return sel, dict(comparisons=int(len(users) + len(cand) * len(grad_q)), latency_s=lat,
                      shortlist=short.tolist(), n_candidates=int(len(cand)))
+
+
+def sample_level_mean(pool_vecs, q_vecs, K, candidate_ids=None):
+    """Mean-sim variant: score each candidate by cos(e_z, mean of D_u* vectors); global top-K."""
+    t = time.perf_counter()
+    cand = np.arange(len(pool_vecs)) if candidate_ids is None else np.asarray(candidate_ids)
+    q = q_vecs[finite_rows(q_vecs)].mean(0)
+    s = _unit(np.nan_to_num(pool_vecs[cand])) @ _unit(q[None])[0]
+    score = np.where(finite_rows(pool_vecs[cand]), s, -np.inf)
+    top = cand[np.argsort(-score, kind="stable")[:K]]
+    return top, dict(comparisons=int(len(cand)), latency_s=time.perf_counter() - t)
