@@ -13,9 +13,13 @@ from plr.common import load_config, out_dir, save_json, save_jsonl  # noqa: E402
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
+    ap.add_argument("--skip-existing", action="store_true")
     ap.add_argument("overrides", nargs="*")
     a = ap.parse_args()
     cfg = load_config(a.config, a.overrides)
+    if a.skip_existing and os.path.exists(os.path.join(cfg["out_dir"], "data", "stats.json")):
+        print("data already built:", cfg["out_dir"])
+        return
     d = data.build(cfg)
     o = out_dir(cfg, "data")
     np.save(os.path.join(o, "user_weights.npy"), d["W"])
@@ -34,7 +38,15 @@ def main():
         n_own=len(d["own"][tgt]), n_test_prompts=len(d["test"]),
         pool_frac_near_tie=float(np.mean([r["margin"] < cfg["tie_margin"] for r in d["pool"]])),
         target_weights=d["W"][tgt].round(3).tolist(),
+        n_own_per_target={str(u): len(r) for u, r in d["own"].items()},
+        contested_filter=d["filter_stats"],
     )
+    if d["filter_stats"]:
+        from plr.evaluate import eval_pair_mask
+        cnt = {}
+        for u in d["target_users"]:
+            cnt[str(u)] = int(eval_pair_mask(cfg, d["z_test"], d["W"], u, stats["n_pool_users"]).sum())
+        stats["test_pairs_per_target"] = cnt
     save_json(stats, os.path.join(o, "stats.json"))
     print(stats)
 

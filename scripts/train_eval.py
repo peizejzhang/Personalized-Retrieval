@@ -38,6 +38,8 @@ def main():
     z_test = np.load(os.path.join(dd, "test_z_scores.npy"))
     w_pop = W[stats_pool_users(stats)].mean(0)
     ref = np.load(os.path.join(rep, "test_ref_logprobs.npy"))
+    from plr.evaluate import eval_pair_mask
+    mask = eval_pair_mask(cfg, z_test, W, tgt, stats["n_pool_users"])
 
     from plr import dpo
     from plr.evaluate import accuracy, score_responses
@@ -50,13 +52,13 @@ def main():
         # pi_theta = pi_ref, so the implicit reward is 0 for every response (chance level).
         # As an extra reference we also rank responses by the base model's own log-likelihood
         # (sum and per-token mean); this is NOT the DPO implicit reward.
-        out["implicit_reward"] = accuracy(np.zeros_like(ref), z_test, W[tgt], w_pop, cfg["tie_margin"])
-        out["base_logprob_sum"] = accuracy(ref, z_test, W[tgt], w_pop, cfg["tie_margin"])
+        out["implicit_reward"] = accuracy(np.zeros_like(ref), z_test, W[tgt], w_pop, cfg["tie_margin"], mask)
+        out["base_logprob_sum"] = accuracy(ref, z_test, W[tgt], w_pop, cfg["tie_margin"], mask)
         from plr.model import Encoder
         enc = Encoder(cfg, tok)
         ntok = np.array([[len(enc.encode(r["prompt"], y)[0]) - enc.encode(r["prompt"], y)[1] for y in r["responses"]]
                          for r in test])
-        out["base_logprob_mean"] = accuracy(ref / ntok, z_test, W[tgt], w_pop, cfg["tie_margin"])
+        out["base_logprob_mean"] = accuracy(ref / ntok, z_test, W[tgt], w_pop, cfg["tie_margin"], mask)
         out["acc_all"] = out["implicit_reward"]["acc_all"]
     else:
         train_recs = list(own)
@@ -79,7 +81,7 @@ def main():
         if out["n_nonfinite_test_scores"]:
             log(f"WARNING {out['n_nonfinite_test_scores']} non-finite test rewards")
         np.save(os.path.join(res_dir, f"{m}_test_reward.npy"), reward)
-        out.update(accuracy(reward, z_test, W[tgt], w_pop, cfg["tie_margin"]))
+        out.update(accuracy(reward, z_test, W[tgt], w_pop, cfg["tie_margin"], mask))
     save_json(out, os.path.join(res_dir, f"{m}.json"))
     log(m, {k: v for k, v in out.items() if k.startswith("acc") or k.startswith("n_")})
 

@@ -11,6 +11,9 @@
 set -euo pipefail
 source slurm/env.sh
 CFG=${CFG:-configs/prelim.json}
+# optional first argument: a config file, e.g. sbatch slurm/prep.sbatch configs/contested.json
+if [[ "${1:-}" == *.json ]]; then CFG=$1; shift; fi
+echo "config: $CFG $*"
 METHODS=(base own random emb_user emb_sample grad_user grad_sample two_stage)
 M=${METHODS[$SLURM_ARRAY_TASK_ID]}
 echo "method=$M"; nvidia-smi

@@ -52,6 +52,38 @@ def sample_pair(rng, s, margin, max_resample):
     return int(i), int(j), float(gap)
 
 
+PAIRS = [(i, j) for i in range(N_RESP) for j in range(i + 1, N_RESP)]
+
+
+def contested_mask(z, W_pool, tie, min_minority):
+    """Pool-only disagreement filter. For each prompt and each of the 28 response pairs, every
+    pool user votes for the response with the higher weighted score (|diff| < tie abstains).
+    A pair is kept when the minority side holds at least `min_minority` of the votes.
+    Returns (keep (n, 28) bool, minority share (n, 28))."""
+    D = np.stack([z[:, i] - z[:, j] for i, j in PAIRS], 1)  # (n, 28, n_rm)
+    S = D @ W_pool.T  # (n, 28, n_pool)
+    pos, neg = (S > tie).sum(-1), (S < -tie).sum(-1)
+    tot = pos + neg
+    minority = np.where(tot > 0, np.minimum(pos, neg) / np.maximum(tot, 1), 0.0)
+    return minority >= min_minority, minority
+
+
+def sample_contested_pair(rng, s, keep_row, margin):
+    """Random pair among the kept (contested) pairs of one prompt, avoiding near-ties for this
+    user when possible. Returns None when the prompt has no kept pair."""
+    cand = [PAIRS[k] for k in np.flatnonzero(keep_row)]
+    if not cand:
+        return None
+    ok = [(i, j) for i, j in cand if abs(s[i] - s[j]) >= margin]
+    if ok:
+        i, j = ok[rng.integers(len(ok))]
+    else:
+        i, j = max(cand, key=lambda ij: abs(s[ij[0]] - s[ij[1]]))
+    if s[i] < s[j]:
+        i, j = j, i
+    return int(i), int(j), float(abs(s[i] - s[j]))
+
+
 def build(cfg):
     rng = np.random.default_rng(cfg["seed"])
     train, test = load_split(cfg["data_dir"], "train"), load_split(cfg["data_dir"], "test")
@@ -78,12 +110,28 @@ def build(cfg):
         for p in reserved[t * n_own:(t + 1) * n_own]:
             owner[int(p)] = u
 
+    contested = cfg.get("contested_min_minority")
+    filt = {}
+    if contested:
+        keep_tr, _ = contested_mask(z_tr, W[:n_pool], cfg["tie_margin"], contested)
+        keep_te, _ = contested_mask(z_te, W[:n_pool], cfg["tie_margin"], contested)
+        filt = dict(train_pairs_kept=int(keep_tr.sum()), train_prompts_with_kept=int(keep_tr.any(1).sum()),
+                    test_pairs_kept=int(keep_te.sum()), test_prompts_with_kept=int(keep_te.any(1).sum()))
+
     resp_tr = responses(train)
     records = []
+    skipped = 0
     for p in sorted(owner, key=lambda p: (owner[p], p)):
         u = owner[p]
         s = z_tr[p] @ W[u]
-        i, j, gap = sample_pair(rng, s, cfg["tie_margin"], cfg["max_resample"])
+        if contested:
+            got = sample_contested_pair(rng, s, keep_tr[p], cfg["tie_margin"])
+            if got is None:
+                skipped += 1
+                continue
+            i, j, gap = got
+        else:
+            i, j, gap = sample_pair(rng, s, cfg["tie_margin"], cfg["max_resample"])
         records.append(dict(
             rid=len(records), user=u, prompt_row=p, prompt_id=int(train.prompt_id.iloc[p]),
             prompt=train.prompt.iloc[p], chosen=resp_tr[p, i], rejected=resp_tr[p, j],
@@ -101,4 +149,5 @@ def build(cfg):
     return dict(
         W=W, pool_users=pool_users, target_users=target_users, pool=pool, own=own,
         test=test_rows, z_test=z_te[:lim], z_train=z_tr, rm_mu=mu, rm_sd=sd,
+        filter_stats=dict(filt, prompts_skipped_no_contested_pair=skipped) if contested else None,
     )

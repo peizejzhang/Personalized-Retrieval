@@ -11,7 +11,10 @@
 set -euo pipefail
 source slurm/env.sh
 CFG=${CFG:-configs/prelim.json}
+# optional first argument: a config file, e.g. sbatch slurm/prep.sbatch configs/contested.json
+if [[ "${1:-}" == *.json ]]; then CFG=$1; shift; fi
+echo "config: $CFG $*"
 nvidia-smi
-[ -f runs/prelim/data/stats.json ] || python scripts/build_data.py --config $CFG
+python scripts/build_data.py --config $CFG --skip-existing "$@"
 python scripts/prepare.py --config $CFG "$@"
 echo "PREP OK"

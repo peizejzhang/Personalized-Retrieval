@@ -37,11 +37,23 @@ def pair_labels(z_test, w):
     return diff
 
 
-def accuracy(reward, z_test, w_target, w_population, tie_margin):
-    """reward: (n, 8) scores. Returns accuracy on all pairs and on informative subsets."""
+def eval_pair_mask(cfg, z_test, W, target, n_pool):
+    """Which of the 28 pairs per test prompt are evaluated. Default: all. With the contested
+    filter: pairs the pool users disagree on (>= min minority share), minus the target's near-ties."""
+    if not cfg.get("contested_min_minority"):
+        return np.ones((len(z_test), len(PAIRS)), dtype=bool)
+    from .data import contested_mask
+    keep, _ = contested_mask(z_test, W[:n_pool], cfg["tie_margin"], cfg["contested_min_minority"])
+    return keep & (np.abs(pair_labels(z_test, W[target])) >= cfg["tie_margin"])
+
+
+def accuracy(reward, z_test, w_target, w_population, tie_margin, mask=None):
+    """reward: (n, 8) scores. Returns accuracy on all (or masked) pairs and on informative subsets."""
     pred = np.stack([reward[:, i] - reward[:, j] for i, j in PAIRS], 1)
     tgt = pair_labels(z_test, w_target)
     pop = pair_labels(z_test, w_population)
+    if mask is not None:
+        pred, tgt, pop = pred[mask], tgt[mask], pop[mask]
     tie_pred = pred == 0
     # a tied prediction counts as half correct (chance), e.g. the untrained base model
     correct = np.where(tie_pred, 0.5, (np.sign(pred) == np.sign(tgt)).astype(float))
