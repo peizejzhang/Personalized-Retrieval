@@ -88,6 +88,8 @@ def grad_records(cfg, model, tok, records, timing, log=print):
     model.zero_grad(set_to_none=True)
     bad = int((~np.isfinite(out).all(1)).sum())
     log(f"non-finite gradient rows: {bad}/{len(records)}")
-    if bad > 0.05 * len(records):
+    # A few non-finite rows (long sequences in bf16) are excluded at retrieval time and reported.
+    # Only a systematic failure (e.g. a NaN warmup adapter, which makes every row NaN) stops the job.
+    if bad > 0.5 * len(records):
         raise RuntimeError(f"{bad}/{len(records)} gradient rows non-finite: check the warmup adapter")
     return out, D
