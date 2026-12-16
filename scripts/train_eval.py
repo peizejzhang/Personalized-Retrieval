@@ -62,7 +62,29 @@ def main():
         out["acc_all"] = out["implicit_reward"]["acc_all"]
     else:
         train_recs = list(own)
-        if m != "own":
+        if m == "oracle":
+            # Upper-bound reference (not a retrieval method): K pool pairs relabelled with the
+            # target user's TRUE weights. Same prompts/pairs distribution as the pool (contested
+            # filter included); pairs that are near-ties for the target are skipped.
+            ztr = np.load(os.path.join(dd, "train_z_scores.npy"))
+            rng = np.random.default_rng(cfg["seed"] + 7)
+            picked = []
+            for i in rng.permutation(len(pool)):
+                r = pool[i]
+                d = (ztr[r["prompt_row"], r["chosen_idx"]] - ztr[r["prompt_row"], r["rejected_idx"]]) @ W[tgt]
+                if abs(d) < cfg["tie_margin"]:
+                    continue
+                rr = dict(r)
+                if d < 0:
+                    rr["chosen"], rr["rejected"] = r["rejected"], r["chosen"]
+                    rr["chosen_idx"], rr["rejected_idx"] = r["rejected_idx"], r["chosen_idx"]
+                picked.append(rr)
+                if len(picked) == cfg["K"]:
+                    break
+            train_recs += picked
+            out["selection_info"] = dict(n_selected=len(picked), target_label_agreement=1.0,
+                                         note="pool pairs relabelled with the target's true weights")
+        elif m != "own":
             sel = load_json(os.path.join(out_dir(cfg, tagged(cfg, "selections")), f"{m}.json"))
             by_rid = {r["rid"]: r for r in pool}
             train_recs += [by_rid[i] for i in sel["rids"]]

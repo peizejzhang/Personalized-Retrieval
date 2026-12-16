@@ -49,7 +49,8 @@
     "emb_sample",
     "grad_user",
     "grad_sample",
-    "two_stage"
+    "two_stage",
+    "oracle"
   ],
   "_retrieval_versions": "v1 (first run): emb_variant=xy, sample_rule=max, tag=''. v2 (agreed 2026-12-16): responses-only embeddings + mean-sim.",
   "emb_variant": "y",
