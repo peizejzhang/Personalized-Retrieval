@@ -40,21 +40,29 @@ def main():
     cost_path = os.path.join(rep, "offline_cost.json")
     cost = load_json(cost_path) if os.path.exists(cost_path) else {}
 
+    # Query-side (target user) costs go to a per-target file so jobs for different
+    # targets can run at the same time without overwriting offline_cost.json.
+    qcost_path = os.path.join(rep, f"query_cost_user{tgt}.json")
+    qcost = load_json(qcost_path) if os.path.exists(qcost_path) else {}
+
     # ---------------- embeddings ----------------
     E = emb_name(cfg)
-    if "embed" in steps and E not in cost:
+    if "embed" in steps:
         from plr.represent import embed_records
-        log("embedding pool + own records")
-        t = {}
-        ep = embed_records(cfg, pool, t)
-        t2 = {}
-        eq = embed_records(cfg, own, t2)
-        np.save(os.path.join(rep, f"{E}_pool.npy"), ep)
-        np.save(os.path.join(rep, f"{E}_own_user{tgt}.npy"), eq)
-        cost[E] = dict(offline_build_s=t["encode_s"], dim=int(ep.shape[1]),
-                           storage_bytes_fp32=int(ep.nbytes), query_build_s=t2["encode_s"])
-        save_json(cost, cost_path)
-        log("emb done", cost[E])
+        if E not in cost or not os.path.exists(os.path.join(rep, f"{E}_pool.npy")):
+            log(f"embedding pool records ({E})")
+            t = {}
+            ep = embed_records(cfg, pool, t)
+            np.save(os.path.join(rep, f"{E}_pool.npy"), ep)
+            cost = load_json(cost_path) if os.path.exists(cost_path) else {}
+            cost[E] = dict(offline_build_s=t["encode_s"], dim=int(ep.shape[1]), storage_bytes_fp32=int(ep.nbytes))
+            save_json(cost, cost_path)
+            log("emb pool done", cost[E])
+        if E not in qcost or not os.path.exists(os.path.join(rep, f"{E}_own_user{tgt}.npy")):
+            t2 = {}
+            np.save(os.path.join(rep, f"{E}_own_user{tgt}.npy"), embed_records(cfg, own, t2))
+            qcost[E] = t2["encode_s"]
+            save_json(qcost, qcost_path)
 
     # ---------------- warmup theta_0 ----------------
     warm_dir = os.path.join(rep, "warmup_adapter")
@@ -78,7 +86,9 @@ def main():
         del model
 
     # ---------------- gradients ----------------
-    if "grad" in steps and not os.path.exists(os.path.join(rep, "grad_pool.npy")):
+    need_pool = not os.path.exists(os.path.join(rep, "grad_pool.npy"))
+    need_own = not os.path.exists(os.path.join(rep, f"grad_own_user{tgt}.npy")) or "grad" not in qcost
+    if "grad" in steps and (need_pool or need_own):
         import torch
         from plr.model import add_lora, load_base, load_tokenizer
         from plr.represent import grad_records
@@ -87,19 +97,24 @@ def main():
         bad = [n for n, p in model.named_parameters() if p.requires_grad and not torch.isfinite(p).all()]
         if bad:
             raise RuntimeError(f"warmup adapter has non-finite weights ({bad[:3]}); delete {warm_dir} and rerun")
-        log("gradient features for pool")
-        t = {}
-        gp, D = grad_records(cfg, model, tok, pool, t, log=log)
+        if need_pool:
+            log("gradient features for pool")
+            t = {}
+            gp, D = grad_records(cfg, model, tok, pool, t, log=log)
+            np.save(os.path.join(rep, "grad_pool.npy"), gp)
+            cost = load_json(cost_path) if os.path.exists(cost_path) else {}
+            cost["grad"] = dict(offline_build_s=t["grad_s"], projection_s=t.get("project_s"),
+                                warmup_s=cost.get("warmup_s"), lora_param_dim=int(D), dim=int(gp.shape[1]),
+                                storage_bytes_fp32=int(gp.nbytes),
+                                gpu=torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu")
+            save_json(cost, cost_path)
+            log("grad pool done", cost["grad"])
+        log(f"gradient features for target user {tgt}")
         t2 = {}
         gq, _ = grad_records(cfg, model, tok, own, t2, log=log)
-        np.save(os.path.join(rep, "grad_pool.npy"), gp)
         np.save(os.path.join(rep, f"grad_own_user{tgt}.npy"), gq)
-        cost["grad"] = dict(offline_build_s=t["grad_s"], projection_s=t.get("project_s"),
-                            warmup_s=cost.get("warmup_s"), lora_param_dim=int(D), dim=int(gp.shape[1]),
-                            storage_bytes_fp32=int(gp.nbytes), query_build_s=t2["grad_s"],
-                            gpu=torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu")
-        save_json(cost, cost_path)
-        log("grad done", cost["grad"])
+        qcost["grad"] = t2["grad_s"]
+        save_json(qcost, qcost_path)
         del model
 
     # ---------------- retrieval ----------------
@@ -132,6 +147,7 @@ def main():
         out["two_stage"] = R.two_stage(ep, eq, gp, gq, pu, K, cfg["two_stage_users"], rule)
         summary = {}
         wt = W[tgt]
+        wpop = W[: stats["n_pool_users"]].mean(0)
         ztr = np.load(os.path.join(dd, "train_z_scores.npy"))
         for m, (sel, info) in out.items():
             sel = np.asarray(sel, dtype=int)
@@ -142,8 +158,13 @@ def main():
             # fraction of selected records whose label the target user would agree with
             agree = [float((ztr[pool[i]["prompt_row"], pool[i]["chosen_idx"]]
                             - ztr[pool[i]["prompt_row"], pool[i]["rejected_idx"]]) @ wt > 0) for i in sel]
+            # contested records: the target and the population-mean user disagree on this pair
+            dz = np.array([ztr[pool[i]["prompt_row"], pool[i]["chosen_idx"]] - ztr[pool[i]["prompt_row"], pool[i]["rejected_idx"]] for i in sel])
+            contested = np.sign(dz @ wt) != np.sign(dz @ wpop)
             info.update(n_selected=int(len(sel)), n_distinct_users=int(len(set(users_sel.tolist()))),
-                        mean_owner_weight_cos=float(np.mean(cos_w)), target_label_agreement=float(np.mean(agree)))
+                        mean_owner_weight_cos=float(np.mean(cos_w)), target_label_agreement=float(np.mean(agree)),
+                        frac_contested=float(contested.mean()),
+                        contested_label_agreement=float(np.mean(np.array(agree)[contested])) if contested.any() else None)
             save_json(dict(rids=rids[sel].tolist(), info=info), os.path.join(sel_dir, f"{m}.json"))
             summary[m] = {k: v for k, v in info.items() if k not in ("user_ranking", "user_sims")}
         save_json(summary, os.path.join(sel_dir, "summary.json"))

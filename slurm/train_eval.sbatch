@@ -14,5 +14,5 @@ CFG=${CFG:-configs/prelim.json}
 METHODS=(base own random emb_user emb_sample grad_user grad_sample two_stage)
 M=${METHODS[$SLURM_ARRAY_TASK_ID]}
 echo "method=$M"; nvidia-smi
-python scripts/train_eval.py --config $CFG --method $M
+python scripts/train_eval.py --config $CFG --method $M "$@"
 echo "TRAIN OK $M"

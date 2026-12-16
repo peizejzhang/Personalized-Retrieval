@@ -6,7 +6,7 @@
   "n_pool_users": 6,
   "pool_prompt_limit": 60,
   "dirichlet_alpha": 0.05,
-  "n_target_users_reserved": 1,
+  "n_target_users_reserved": 2,
   "target_user_index": 0,
   "n_own_pairs": 4,
   "tie_margin": 0.1,

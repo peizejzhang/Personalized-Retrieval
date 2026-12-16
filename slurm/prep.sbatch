@@ -13,5 +13,5 @@ source slurm/env.sh
 CFG=${CFG:-configs/prelim.json}
 nvidia-smi
 [ -f runs/prelim/data/stats.json ] || python scripts/build_data.py --config $CFG
-python scripts/prepare.py --config $CFG
+python scripts/prepare.py --config $CFG "$@"
 echo "PREP OK"

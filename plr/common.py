@@ -88,4 +88,6 @@ def emb_name(cfg):
 
 def tagged(cfg, name):
     """Directory name for selections/results of a retrieval-rule version, e.g. results_v2."""
-    return f"{name}_{cfg['tag']}" if cfg.get("tag") else name
+    out = f"{name}_{cfg['tag']}" if cfg.get("tag") else name
+    # first target (index 0) keeps the original directory names
+    return out + (f"_t{cfg['target_user_index']}" if cfg.get("target_user_index", 0) else "")

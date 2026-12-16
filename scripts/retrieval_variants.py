@@ -19,7 +19,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from plr import retrieve as R  # noqa: E402
-from plr.common import load_config, load_json, load_jsonl, out_dir, save_json  # noqa: E402
+from plr.common import tagged, load_config, load_json, load_jsonl, out_dir, save_json  # noqa: E402
 
 
 def embed_texts(cfg, texts):
@@ -63,8 +63,11 @@ def main():
         cos_w = W[us] @ wt / (np.linalg.norm(W[us], axis=1) * np.linalg.norm(wt))
         agree = [float((ztr[pool[i]["prompt_row"], pool[i]["chosen_idx"]] - ztr[pool[i]["prompt_row"], pool[i]["rejected_idx"]]) @ wt > 0)
                  for i in sel]
+        dz = np.array([ztr[pool[i]["prompt_row"], pool[i]["chosen_idx"]] - ztr[pool[i]["prompt_row"], pool[i]["rejected_idx"]] for i in sel])
+        con = np.sign(dz @ wt) != np.sign(dz @ W[: stats["n_pool_users"]].mean(0))
         return dict(n_distinct_users=int(len(set(us.tolist()))), sel_owner_cos=float(cos_w.mean()),
-                    target_label_agreement=float(np.mean(agree)))
+                    target_label_agreement=float(np.mean(agree)), frac_contested=float(con.mean()),
+                    contested_label_agreement=float(np.mean(np.array(agree)[con])) if con.any() else float("nan"))
 
     K = cfg["K"]
     rows = []
@@ -81,13 +84,13 @@ def main():
     sel = [i for u in order for i in np.flatnonzero(pu == u)][:K]
     rows.append(dict(rep="oracle (true weights)", rule="user", **diag(sel)))
 
-    keys = ["rep", "rule", "n_distinct_users", "sel_owner_cos", "target_label_agreement"]
+    keys = ["rep", "rule", "n_distinct_users", "sel_owner_cos", "target_label_agreement", "frac_contested", "contested_label_agreement"]
     md = ["| " + " | ".join(keys) + " |", "|" + "---|" * len(keys)]
     for r in rows:
         md.append("| " + " | ".join(f"{r[k]:.3f}" if isinstance(r[k], float) else str(r[k]) for k in keys) + " |")
     md = "\n".join(md)
-    save_json(rows, os.path.join(out_dir(cfg, "results"), "retrieval_variants.json"))
-    with open(os.path.join(out_dir(cfg, "results"), "retrieval_variants.md"), "w") as fh:
+    save_json(rows, os.path.join(out_dir(cfg, tagged(cfg, "results")), "retrieval_variants.json"))
+    with open(os.path.join(out_dir(cfg, tagged(cfg, "results")), "retrieval_variants.md"), "w") as fh:
         fh.write(md + "\n")
     print(md)
 
