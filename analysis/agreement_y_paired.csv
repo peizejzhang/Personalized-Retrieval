@@ -1,0 +1,9 @@
+method,baseline,wins,ties,gap_pp,lower_95_pp,upper_95_pp
+mean,random,9,0,11.54,6.56,16.96
+maxsim,random,10,0,10.04,6.56,13.74
+emb_user,random,7,0,7.92,-0.80,16.22
+mean,maxsim,7,0,1.50,-2.04,4.88
+mean,emb_user,6,0,3.62,-2.48,10.00
+mean,pool_expected,8,0,11.61,6.57,16.58
+maxsim,pool_expected,10,0,10.11,7.13,13.11
+emb_user,pool_expected,7,0,7.99,-0.91,16.70

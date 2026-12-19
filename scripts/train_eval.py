@@ -26,7 +26,8 @@ def main():
     a = ap.parse_args()
     cfg = load_config(a.config, a.overrides)
     m = a.method
-    set_seed(cfg["seed"])
+    train_seed = cfg.get("train_seed", cfg["seed"])
+    set_seed(train_seed)
     dd, rep = out_dir(cfg, "data"), out_dir(cfg, "reps")
     res_dir = out_dir(cfg, tagged(cfg, "results"))
     stats = load_json(os.path.join(dd, "stats.json"))
@@ -46,7 +47,7 @@ def main():
     from plr.model import add_lora, load_base, load_tokenizer
 
     tok = load_tokenizer(cfg)
-    out = dict(method=m, target_user=tgt, K=cfg["K"], model=cfg["model_name"],
+    out = dict(method=m, train_seed=train_seed, data_seed=cfg["seed"], target_user=tgt, K=cfg["K"], model=cfg["model_name"],
                emb_variant=cfg.get("emb_variant", "xy"), sample_rule=cfg.get("sample_rule", "max"))
     if m == "base":
         # pi_theta = pi_ref, so the implicit reward is 0 for every response (chance level).
@@ -92,7 +93,7 @@ def main():
         out["n_train"] = len(train_recs)
         model = add_lora(cfg, load_base(cfg))
         t0 = time.perf_counter()
-        hist = dpo.train(cfg, model, tok, train_recs, cfg["seed"], log=log)
+        hist = dpo.train(cfg, model, tok, train_recs, train_seed, log=log)
         out["train_s"] = time.perf_counter() - t0
         out["train_history"] = hist
         t0 = time.perf_counter()

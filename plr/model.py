@@ -6,7 +6,9 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 
 def device():
-    return "cuda" if torch.cuda.is_available() else "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 def load_tokenizer(cfg):
@@ -18,6 +20,8 @@ def load_tokenizer(cfg):
 
 def load_base(cfg):
     dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+    if device() == "mps" and cfg.get("mps_bf16", False):
+        dtype = torch.bfloat16
     m = AutoModelForCausalLM.from_pretrained(cfg["model_name"], dtype=dtype)
     m.to(device())
     m.config.use_cache = False

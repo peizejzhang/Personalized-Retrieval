@@ -106,7 +106,7 @@ def main():
             cost["grad"] = dict(offline_build_s=t["grad_s"], projection_s=t.get("project_s"),
                                 warmup_s=cost.get("warmup_s"), lora_param_dim=int(D), dim=int(gp.shape[1]),
                                 storage_bytes_fp32=int(gp.nbytes),
-                                gpu=torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu")
+                                gpu=torch.cuda.get_device_name(0) if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
             save_json(cost, cost_path)
             log("grad pool done", cost["grad"])
         log(f"gradient features for target user {tgt}")

@@ -1,0 +1,7 @@
+baseline,two_stage_minus_baseline_pp,lower_95_pp,upper_95_pp
+own,3.3520,1.1879,5.5831
+random,8.3799,6.0298,10.8031
+grad_sample,1.0552,0.3261,1.7885
+grad_user,1.1173,-0.2416,2.4809
+emb_user,1.7070,-0.3926,3.8129
+emb_sample,3.7554,1.2399,6.2599

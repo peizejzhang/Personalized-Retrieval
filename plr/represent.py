@@ -7,14 +7,14 @@ grad: e_z = R grad_theta l_DPO(theta; z) at a shared warmup checkpoint theta_0, 
 import numpy as np
 import torch
 
-from .model import Encoder, dpo_loss, seq_logprob
+from .model import Encoder, device, dpo_loss, seq_logprob
 
 
 def embed_records(cfg, records, timing):
     from sentence_transformers import SentenceTransformer
     from .common import timer
 
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    dev = device()
     st = SentenceTransformer(cfg["encoder_name"], device=dev)
     st.max_seq_length = cfg["encoder_max_len"]
     pre = (lambda r: r["prompt"] + "\n\n") if cfg.get("emb_variant", "xy") == "xy" else (lambda r: "")

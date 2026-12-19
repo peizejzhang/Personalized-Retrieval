@@ -244,3 +244,92 @@ python scripts/summarize.py  --config configs/contested.json
 * Prompts are truncated to their last 256 tokens and responses to 768 tokens.
 * The results in `results/` were produced with an earlier copy of this code in which result folders
   carried a `_v2` suffix (`results_v2/`). The method, settings and outputs are the same.
+
+## Local verification and repeated training
+
+Run commands from the repository root in an environment with the pinned dependencies.
+On Apple silicon use native arm64 Python. The model and sentence encoder select CUDA,
+then MPS, then CPU. The MPS path uses float32 for the language model. CUDA uses
+bfloat16. Do not mix cached representations or reference scores across devices.
+
+### Check the archived experiment without training
+
+```bash
+python scripts/build_data.py --config configs/contested.json --skip-existing
+python scripts/check_reference.py
+```
+
+The check compares regenerated data statistics and four accuracy metrics per method
+against the archive in results/. It uses saved rewards, so it does not reproduce model
+training. See [paired prompt analysis](analysis/README.md).
+
+### Run a small end-to-end test
+
+```bash
+export HF_HOME="$PWD/hf_cache"
+bash run_local.sh configs/smoke.json
+python scripts/run_panel.py --config configs/smoke.json --targets 0 1 --seeds 0 1 --methods own two_stage
+```
+
+Smoke scores only test the pipeline. For the full experiment use a GPU with sufficient
+memory and keep each experimental configuration in a separate, fresh out_dir.
+Use a new directory if the encoder, model, data seed, training settings or scoring rule
+change. Existing intermediate files are reused by path.
+
+```bash
+python scripts/run_panel.py --config configs/contested.json --targets 0 1 2 3 4 5 6 7 8 9 --seeds 0 1 2
+```
+
+Targets are zero-based indices. The data seed fixes users, the pool, warmup and
+selections. Training seeds vary adapter initialization, dropout and data order.
+The default seed retains the original results directory. Other seeds use separate
+directories. Run sequentially with one writer per output directory. The runner
+skips completed method JSON files and writes panel.csv for the latest selection
+of users, seeds and methods. Add --report-only to rebuild the report without training.
+The reported standard deviation is across user means after averaging each user's seeds.
+
+For a fresh Slurm run, use `bash slurm/submit_panel.sh` after cluster setup.
+This submits ten preparation jobs followed by 30 user-seed tasks, with up to two
+training tasks running concurrently. Each task trains all methods for one user
+and seed and replaces any previous results for that combination. Use a dedicated
+working copy with a fresh runs/contested directory. After completion, use the
+full panel command above with --report-only. Do not run the sequential runner
+while cluster jobs are writing results.
+
+### Benchmark the 1.5B model on Apple silicon
+
+After building the contested data, run the following from the repository root.
+
+```bash
+export HF_HOME="$PWD/hf_cache"
+python scripts/benchmark_mps.py
+```
+
+This uses the middle and longest user 100 training pairs by padded token length.
+It runs one optimizer step with gradient checkpointing, a microbatch of one
+pair and bfloat16 base weights. The result in runs/mps_benchmark.json reports
+training time including reference scoring but excluding model loading. Driver
+memory is sampled after forward passes and after training. The maximum observed
+sample can miss transient peaks. The benchmark does not change the precision
+of other runs.
+
+### Compare retrieval rules without training a language model
+
+```bash
+python scripts/prepare.py --config configs/contested.json --steps embed encoder_batch=16
+python scripts/compare_embeddings.py
+```
+
+The output in analysis/agreement_y.csv gives the proportion of selected training
+pairs whose chosen response scores higher than the rejected response under the
+target user's synthetic reward weights. All methods select 500 distinct pool
+records. Random uses the same draw across users. The user rule ranks whole users.
+Mean and MaxSim rank individual pairs by cosine similarity to the mean target
+vector or the closest target example, respectively. The target reward weights
+are used only for evaluation. To include the prompt, add emb_variant=xy to the
+preparation command and --variant xy to the comparison command.
+
+For a full three-epoch own-only adapter on MPS, run
+`python scripts/benchmark_mps.py --full-own`. The script uses user 100 and
+saves adapter weights under runs/mps_own_user100 alongside a training report
+in runs/mps_own_user100.json. It does not evaluate held-out prompts.

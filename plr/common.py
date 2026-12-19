@@ -66,12 +66,14 @@ def save_jsonl(rows, path):
 
 @contextmanager
 def timer(store, key):
-    """Wall-clock timer; synchronizes CUDA so GPU work is counted."""
+    """Wall-clock timer; synchronizes CUDA or MPS so GPU work is counted."""
     def sync():
         try:
             import torch
             if torch.cuda.is_available():
                 torch.cuda.synchronize()
+            elif torch.backends.mps.is_available():
+                torch.mps.synchronize()
         except ImportError:
             pass
     sync()
@@ -90,4 +92,6 @@ def tagged(cfg, name):
     """Directory name for selections/results of a retrieval-rule version, e.g. results_v2."""
     out = f"{name}_{cfg['tag']}" if cfg.get("tag") else name
     # first target (index 0) keeps the original directory names
+    if name == "results" and cfg.get("train_seed", cfg["seed"]) != cfg["seed"]:
+        out += f"_seed{cfg['train_seed']}"
     return out + (f"_t{cfg['target_user_index']}" if cfg.get("target_user_index", 0) else "")
