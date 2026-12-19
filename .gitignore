@@ -1,0 +1,9 @@
+data/
+runs/
+hf_cache/
+venv/
+logs/
+.cache/
+.pip_cache/
+.home/
+__pycache__/

@@ -1,0 +1,18 @@
+{
+  "emb_y": {
+    "offline_build_s": 69.36000734381378,
+    "dim": 384,
+    "storage_bytes_fp32": 13885440
+  },
+  "warmup_s": 181.61878837272525,
+  "grad": {
+    "offline_build_s": 3053.217206347268,
+    "projection_s": 167.95431455690414,
+    "warmup_s": 181.61878837272525,
+    "lora_param_dim": 4358144,
+    "dim": 2048,
+    "storage_bytes_fp32": 74055680,
+    "gpu": "NVIDIA RTX A4500"
+  },
+  "test_ref_scoring_s": 298.5484832881484
+}

@@ -1,0 +1,61 @@
+{
+  "method": "own",
+  "target_user": 100,
+  "K": 500,
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "emb_variant": "y",
+  "sample_rule": "mean",
+  "n_train": 19,
+  "train_s": 23.37894456880167,
+  "train_history": [
+    {
+      "step": 1,
+      "epoch": 0,
+      "loss": 0.7110704109072685,
+      "acc": 0.4375
+    },
+    {
+      "step": 2,
+      "epoch": 0,
+      "loss": 0.6866342822710673,
+      "acc": 0.6666666666666666
+    },
+    {
+      "step": 3,
+      "epoch": 1,
+      "loss": 0.6127584129571915,
+      "acc": 0.9375
+    },
+    {
+      "step": 4,
+      "epoch": 1,
+      "loss": 0.6399348378181458,
+      "acc": 1.0
+    },
+    {
+      "step": 5,
+      "epoch": 2,
+      "loss": 0.5554631948471069,
+      "acc": 1.0
+    },
+    {
+      "step": 6,
+      "epoch": 2,
+      "loss": 0.3986251850922902,
+      "acc": 1.0
+    },
+    {
+      "skipped": []
+    }
+  ],
+  "eval_s": 314.4003456130158,
+  "n_nonfinite_test_scores": 0,
+  "acc_all": 0.5813159528243327,
+  "n_all": 3222,
+  "frac_pred_ties": 0.0,
+  "acc_non_tie": 0.5813159528243327,
+  "n_non_tie": 3222,
+  "acc_disagree": 0.5804150453955902,
+  "n_disagree": 1542,
+  "acc_agree": 0.5821428571428572
+}

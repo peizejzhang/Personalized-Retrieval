@@ -1,0 +1,67 @@
+{
+  "n_pool_records": 9040,
+  "n_pool_users": 100,
+  "records_per_pool_user": [
+    87,
+    92
+  ],
+  "target_users": [
+    100,
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108,
+    109
+  ],
+  "target_user": 100,
+  "n_own": 19,
+  "n_test_prompts": 1000,
+  "pool_frac_near_tie": 0.049336283185840706,
+  "target_weights": [
+    0.002,
+    0.0,
+    0.12,
+    0.0,
+    0.0,
+    0.0,
+    0.781,
+    0.097,
+    0.0,
+    0.0
+  ],
+  "n_own_per_target": {
+    "100": 19,
+    "101": 20,
+    "102": 19,
+    "103": 20,
+    "104": 20,
+    "105": 20,
+    "106": 20,
+    "107": 20,
+    "108": 20,
+    "109": 20
+  },
+  "contested_filter": {
+    "train_pairs_kept": 41483,
+    "train_prompts_with_kept": 9238,
+    "test_pairs_kept": 4288,
+    "test_prompts_with_kept": 985,
+    "prompts_skipped_no_contested_pair": 164
+  },
+  "test_pairs_per_target": {
+    "100": 3222,
+    "101": 3251,
+    "102": 3405,
+    "103": 3279,
+    "104": 3009,
+    "105": 3810,
+    "106": 3380,
+    "107": 3961,
+    "108": 2929,
+    "109": 3192
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "method": "base",
+  "target_user": 100,
+  "K": 500,
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "emb_variant": "y",
+  "sample_rule": "mean",
+  "implicit_reward": {
+    "acc_all": 0.5,
+    "n_all": 3222,
+    "frac_pred_ties": 1.0,
+    "acc_non_tie": 0.5,
+    "n_non_tie": 3222,
+    "acc_disagree": 0.5,
+    "n_disagree": 1542,
+    "acc_agree": 0.5
+  },
+  "base_logprob_sum": {
+    "acc_all": 0.6278708876474239,
+    "n_all": 3222,
+    "frac_pred_ties": 0.0,
+    "acc_non_tie": 0.6278708876474239,
+    "n_non_tie": 3222,
+    "acc_disagree": 0.6718547341115434,
+    "n_disagree": 1542,
+    "acc_agree": 0.5875
+  },
+  "base_logprob_mean": {
+    "acc_all": 0.611421477343265,
+    "n_all": 3222,
+    "frac_pred_ties": 0.0,
+    "acc_non_tie": 0.611421477343265,
+    "n_non_tie": 3222,
+    "acc_disagree": 0.6018158236057068,
+    "n_disagree": 1542,
+    "acc_agree": 0.6202380952380953
+  },
+  "acc_all": 0.5
+}
