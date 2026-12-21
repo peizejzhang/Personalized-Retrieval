@@ -1,5 +1,6 @@
 # Experiment results
 
+- [Ten-user DPO evaluation](dpo_100_109_seed0/README.md) includes all 50 verified results.
 - [Three-user DPO evaluation](dpo_100_102_seed0/README.md) covers the 1.5B model and five methods.
 - [Pilot evaluation](dpo_pilot/README.md) covers the smaller 0.5B pipeline check.
 - The sections below cover the archived user 100 run and ten-user retrieval diagnostics.

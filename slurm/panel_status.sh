@@ -3,10 +3,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 dir="results-${1:?Missing staging job ID}"
+users=(100 101 102)
+if [[ ${2:-} == ten ]]; then
+  dir="$dir-ten"
+  users=({100..109})
+fi
 date
 squeue --me -o "%.18i %.10j %.10T %.10M %.10l %R"
 count=0
-for user in 100 101 102; do
+for user in "${users[@]}"; do
   printf 'User %s | complete:' "$user"
   for method in own random mean maxsim emb_user; do
     if [[ -s "$dir/${user}_$method.json" && -s "$dir/${user}_$method.npy" ]]; then
@@ -16,7 +21,7 @@ for user in 100 101 102; do
   done
   echo
 done
-echo "Completed: $count/15"
+echo "Completed: $count/$((${#users[@]} * 5))"
 if [[ -e "$dir/verified" ]]; then
   echo "DPO PANEL VERIFIED"
 else

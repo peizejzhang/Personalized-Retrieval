@@ -14,11 +14,22 @@ cd "$work"
 source slurm/env.sh
 export USE_HUB_KERNELS=NO HF_HUB_OFFLINE=1
 idx=$SLURM_ARRAY_TASK_ID
+users=(100 101 102)
+if [[ ${2:-} == ten ]]; then
+  users=({100..109})
+  (( idx >= 15 && idx < 50 )) || exit 2
+fi
 methods=(own random mean maxsim emb_user)
-user=$((100 + idx / 5))
+user=${users[idx / 5]}
 method=${methods[idx % 5]}
 name=${user}_$method
 dest="$src/results-$1"
+if [[ ${2:-} == ten ]]; then
+  dest="$dest-ten"
+  test -s "$dest/reference.npy"
+  test -s runs/dpo_full/reference.npy
+  cmp "$dest/reference.npy" runs/dpo_full/reference.npy
+fi
 mkdir -p "$dest"
 echo "Job $SLURM_JOB_ID $name"
 python -c 'import torch; assert torch.cuda.is_available(); print(torch.cuda.get_device_name())'
@@ -36,10 +47,10 @@ echo "TASK COMPLETE $name"
 # The last successful writer validates all saved predictions and exports reports.
 if (( idx > 0 )); then touch "$dest/100_own.done"; fi
 touch "$dest/$name.done"
-if [[ $(find "$dest" -name '*.done' | wc -l) -eq 15 && ! -e "$dest/verified" ]] && mkdir "$dest/checking" 2>/dev/null; then
+if [[ $(find "$dest" -name '*.done' | wc -l) -eq $((${#users[@]} * 5)) && ! -e "$dest/verified" ]] && mkdir "$dest/checking" 2>/dev/null; then
   trap 'rmdir "$dest/checking"' EXIT
   python scripts/check_dpo_scores.py
-  python scripts/analyze_dpo_panel.py
+  python scripts/analyze_dpo_panel.py --users "${users[@]}"
   cp analysis/dpo_full/*.csv "$dest/"
   touch "$dest/verified"
   echo "DPO PANEL VERIFIED"

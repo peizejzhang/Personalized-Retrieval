@@ -4,15 +4,15 @@ CSC2508 course project (Peize Zhang, Siyi Zhu).
 
 ## Latest results
 
-Across users 100–102, Embedding User achieved **59.72%** mean held-out
-preference accuracy, 3.63 percentage points above Own (56.09%).
-Retrieval agreement and accuracy ranked methods in the same order for
-16 of 18 pairwise comparisons. This panel used one seed and five methods.
+Across all ten reserved users, Embedding User and MaxSim reached **58.86%**
+and **58.80%** mean held-out preference accuracy, respectively. Both improved
+on Own (55.33%) for eight users. Retrieval agreement and test accuracy agreed
+on 48 of 60 within-user method comparisons.
 
-See the [three-user DPO results](analysis/dpo_100_102_seed0/README.md) for
-per-user scores, both ranking reversals and the run configuration.
-The [ten-user analysis](analysis/README.md) covers retrieval agreement.
-Sections 2–3 below describe the original single-user experiment.
+See the [verified ten-user results](analysis/dpo_100_109_seed0/README.md)
+for the five-method comparison, uncertainty estimates and limitations.
+The [first three users](analysis/dpo_100_102_seed0/README.md) are included
+in this panel. Sections 2–3 describe the original single-user experiment.
 
 ## 1. Research question
 
@@ -127,7 +127,7 @@ The full table with every metric and cost is in `results/summary.md` (and `summa
 
 * **Low absolute accuracy.** The oracle reaches only 0.662, so the 1.5B model with a short LoRA-DPO
   run is a ceiling on every method.
-* **Limited replication.** The embedding panel covers three users at one seed. Gradient and two-stage results cover only user 100.
+* **Limited replication.** The embedding panel covers ten users at one seed. Gradient and two-stage results cover only user 100.
 * **The filter is a design choice that needs justification.** On unfiltered data, most pairs are
   ones nearly everyone agrees on, and other users' data pulls the model towards the majority, so the
   comparison between retrieval methods is weak there.
@@ -415,3 +415,27 @@ A failed training step before adapter export requires retraining that pair of
 user and method. Evaluation resumes in blocks. Completed scores and metadata
 are copied to results-ID on the login host. The final task checks predictions
 and exports both reports before marking the panel verified.
+
+### Extend a verified panel to all ten users
+
+Keep the existing scratch directory and stage ID. The ten-user export uses a
+separate directory on the login node. Run the following once after the
+three-user panel has been verified.
+
+```bash
+(
+  set -eu
+  umask 077
+  src="results-$stage"
+  test -f "$src/verified"
+  mkdir "$src-ten"
+  cp "$src"/*.{json,npy,done} "$src-ten/"
+  sbatch --array=15-49%2 slurm/dpo_task.sbatch "$stage" ten
+)
+bash slurm/panel_status.sh "$stage" ten
+```
+
+Indices 15–49 cover users 103–109. Keep the trailing ten argument when
+retrying a single failed index. The shared reference is compared with the
+original export before each job. The final job verifies all 50 results and
+writes scores.csv and within_user.csv to the ten-user export directory.

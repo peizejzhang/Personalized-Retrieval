@@ -11,8 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--run-dir", type=Path, help="Directory of downloaded panel scores")
     args = parser.parse_args()
-    work = ROOT / "runs" / ("dpo_pilot" if args.pilot else "dpo_full")
+    work = args.run_dir or ROOT / "runs" / ("dpo_pilot" if args.pilot else "dpo_full")
     cfg = json.loads((work / "settings.json").read_text())
     data = ROOT / cfg["out_dir"] / "data"
     w = np.load(data / "user_weights.npy")

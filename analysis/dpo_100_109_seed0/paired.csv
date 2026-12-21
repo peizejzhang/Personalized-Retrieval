@@ -1,0 +1,6 @@
+method,baseline,wins,ties,gap_pp,lower_95_pp,upper_95_pp
+emb_user,own,8,0,3.5314,-0.5920,7.1331
+maxsim,own,8,0,3.4745,0.2477,6.3603
+mean,own,6,0,2.6361,-0.3791,5.3703
+random,own,4,0,-2.6158,-5.5751,0.2128
+emb_user,maxsim,7,0,0.0569,-3.2089,2.7372
