@@ -1,7 +1,18 @@
 # Preference-Aware Data Retrieval for Personalized DPO: Contested-Pair Experiment
 
-CSC2508 course project (Peize Zhang, Siyi Zhu). This package contains the code, configuration
-and results of our current main experiment. Earlier exploratory runs are not included.
+CSC2508 course project (Peize Zhang, Siyi Zhu).
+
+## Latest results
+
+Across users 100–102, Embedding User achieved **59.72%** mean held-out
+preference accuracy, 3.63 percentage points above Own (56.09%).
+Retrieval agreement and accuracy ranked methods in the same order for
+16 of 18 pairwise comparisons. This panel used one seed and five methods.
+
+See the [three-user DPO results](analysis/dpo_100_102_seed0/README.md) for
+per-user scores, both ranking reversals and the run configuration.
+The [ten-user analysis](analysis/README.md) covers retrieval agreement.
+Sections 2–3 below describe the original single-user experiment.
 
 ## 1. Research question
 
@@ -109,14 +120,14 @@ The full table with every metric and cost is in `results/summary.md` (and `summa
 * An end-to-end pipeline runs on the UofT CS Slurm cluster: synthetic users, the contested filter,
   embedding and gradient representations, user-level, sample-level and two-stage retrieval,
   LoRA-DPO training, and evaluation with cost logging.
-* With the contested filter, all retrieval methods beat random, and two-stage retrieval is best.
+* In the original user 100 run, two-stage retrieval led the practical methods.
 * The oracle upper bound shows how much room is left for retrieval (about 0.13 above random).
 
 ## 5. Current difficulties
 
 * **Low absolute accuracy.** The oracle reaches only 0.662, so the 1.5B model with a short LoRA-DPO
   run is a ceiling on every method.
-* **One target user and one seed.** Differences of 0.01–0.02 between methods may be noise.
+* **Limited replication.** The embedding panel covers three users at one seed. Gradient and two-stage results cover only user 100.
 * **The filter is a design choice that needs justification.** On unfiltered data, most pairs are
   ones nearly everyone agrees on, and other users' data pulls the model towards the majority, so the
   comparison between retrieval methods is weak there.
@@ -333,3 +344,74 @@ For a full three-epoch own-only adapter on MPS, run
 `python scripts/benchmark_mps.py --full-own`. The script uses user 100 and
 saves adapter weights under runs/mps_own_user100 alongside a training report
 in runs/mps_own_user100.json. It does not evaluate held-out prompts.
+
+### Does retrieval agreement predict held-out accuracy?
+
+Run this comparison after the response-only embedding analysis has produced
+`emb_y_pool.npy` and `emb_y_panel.npy`. It uses the same contested data split and
+BGE vectors for all methods. For each user the runner trains Own, Random, Mean,
+MaxSim and user-level retrieval separately, then compares their DPO rewards
+against the same held-out labels. The default users are 100, 101 and 102.
+
+```bash
+python scripts/dpo_panel.py --pilot
+python scripts/analyze_dpo_panel.py --pilot
+```
+
+The pilot uses Qwen2.5-0.5B-Instruct, the full pool, 32 retrieved pairs, one
+epoch, 64 prompt and 64 response tokens and the first 32 test prompts.
+It checks the pipeline only. Keep its scores separate from the main experiment.
+
+For the main configuration omit --pilot in both commands. The full run uses
+Qwen2.5-1.5B-Instruct, K=500, three epochs and 1,000 test prompts. On MPS it
+uses BF16 weights, one pair per microbatch and two responses per evaluation
+batch. The existing full user 100 Own adapter is reused if compatible.
+Use --users with user IDs on both commands to change the panel. Training and
+retrieval use seed 0. Reference scores are shared across users within one run.
+The two modes write to separate directories under runs/. Rerunning the same
+command resumes evaluation at the last completed block of 16 prompts. An
+interrupted training job restarts from scratch unless its adapter was saved.
+Use fresh output directories after changing inputs or hardware.
+
+The analysis writes scores.csv and within_user.csv under analysis/dpo_pilot
+or analysis/dpo_full. It compares all six pairs among the four retrieval rules
+for each user, leaving Own out of the rank correlation because it has no
+retrieval agreement. Effective source count is the inverse sum of squared
+source-user shares. Mean pairwise cosine measures similarity among selected
+response-difference vectors. These diagnostic associations are descriptive.
+They do not identify a causal effect of diversity or similarity.
+
+### Monitor the default full panel
+
+From the repository root, run `python3 scripts/progress.py --watch` for a
+read-only view refreshed every 15 seconds. Ctrl+C closes the monitor only.
+Omit --watch for a single update. This display expects users 100 through 102,
+five methods per user and the log at runs/dpo-full.log. Reference scoring is
+shared preprocessing. Its prompt count is separate from the 15 evaluations.
+COMPLETE requires all result files plus both summary tables. If interrupted,
+check the log and process status before resuming. Avoid concurrent writers.
+
+### Short Slurm jobs for the three-user DPO experiment
+
+Start from a staged scratch directory that already contains the contested split,
+both response-only embedding arrays, the Python environment and cached model.
+The staging job ID identifies the work directory via work-ID on the login host.
+Use the same submission directory for every command and a separate stage for
+other experiments. The task wrapper disables optional Hub kernels to support
+offline GPU nodes.
+
+```bash
+first=$(sbatch --parsable --array=0 slurm/dpo_task.sbatch "$stage")
+sbatch --array=1-14%2 --dependency="afterok:${first%%;*}" --kill-on-invalid-dep=yes slurm/dpo_task.sbatch "$stage"
+bash slurm/panel_status.sh "$stage"
+```
+
+Task 0 trains Own for user 100 and builds the shared reference. The remaining
+tasks use index 5 times the user offset plus the zero-based method index in
+Own, Random, Mean, MaxSim, Embedding User order. Each has a 45-minute limit.
+After confirming a failed index is no longer active and the reference is ready,
+retry only that index with `sbatch --array="$index" slurm/dpo_task.sbatch "$stage"`.
+A failed training step before adapter export requires retraining that pair of
+user and method. Evaluation resumes in blocks. Completed scores and metadata
+are copied to results-ID on the login host. The final task checks predictions
+and exports both reports before marking the panel verified.

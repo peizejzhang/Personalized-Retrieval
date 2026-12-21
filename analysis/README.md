@@ -1,4 +1,10 @@
-# Archived run for user 100
+# Experiment results
+
+- [Three-user DPO evaluation](dpo_100_102_seed0/README.md) covers the 1.5B model and five methods.
+- [Pilot evaluation](dpo_pilot/README.md) covers the smaller 0.5B pipeline check.
+- The sections below cover the archived user 100 run and ten-user retrieval diagnostics.
+
+## Archived run for user 100
 
 The regenerated split matches the archived statistics. The target has 19 training
 pairs and 3,222 eligible test comparisons. The nine archived methods match the

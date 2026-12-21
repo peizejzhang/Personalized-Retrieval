@@ -1,0 +1,141 @@
+"""Matched DPO evaluation of response-only retrieval on the contested split."""
+import argparse
+import gc
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from plr import dpo, retrieve
+from plr.common import load_json, load_jsonl, save_json, set_seed
+from plr.evaluate import accuracy, eval_pair_mask, score_responses
+from plr.model import add_lora, load_base, load_tokenizer, device
+
+
+def log(*args):
+    print(time.strftime("%H:%M:%S"), *args, flush=True)
+
+
+def score(cfg, model, tok, rows, path, adapter):
+    output = np.full((len(rows), 8), np.nan)
+    if path.exists():
+        output = np.load(path)
+    for start in range(0, len(rows), 16):
+        block = rows[start:start+16]
+        part = output[start:start+len(block)]
+        if np.isfinite(part).all():
+            continue
+        part[:] = score_responses(cfg, model, tok, block, use_adapter=adapter)
+        if not np.isfinite(part).all():
+            raise ValueError(f"Nonfinite scores in {path}")
+        tmp = path.with_suffix(".tmp.npy")
+        np.save(tmp, output)
+        tmp.replace(path)
+        log(path.name, start + len(block), "/", len(rows))
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pilot", action="store_true")
+    parser.add_argument("--users", type=int, nargs="+", default=[100, 101, 102])
+    parser.add_argument("--methods", nargs="+", default=["own", "random", "mean", "maxsim", "emb_user"],
+                        choices=["own", "random", "mean", "maxsim", "emb_user"])
+    args = parser.parse_args()
+    cfg = load_json(ROOT / "configs/contested.json")
+    base = ROOT / cfg["out_dir"]
+    data, reps = base / "data", base / "reps"
+    cfg.update(micro_pairs=1, mps_bf16=True, eval_batch=2)
+    if args.pilot:
+        small = load_json(ROOT / "configs/smoke.json")
+        for key in ["model_name", "max_prompt_len", "max_resp_len", "eval_batch",
+                    "micro_pairs", "epochs", "grad_checkpointing"]:
+            cfg[key] = small[key]
+        cfg.update(K=32, test_prompt_limit=32, mps_bf16=False)
+    out = ROOT / "runs" / ("dpo_pilot" if args.pilot else "dpo_full")
+    out.mkdir(exist_ok=True)
+    manifest = out / "settings.json"
+    settings = dict(cfg, device=device())
+    if manifest.exists() and load_json(manifest) != settings:
+        raise ValueError("Incompatible run settings")
+    if not manifest.exists():
+        save_json(settings, manifest)
+    k, seed = cfg["K"], cfg["seed"]
+    targets = load_json(data / "stats.json")["target_users"]
+    if not set(args.users) <= set(targets):
+        parser.error("Unknown target user")
+    pool = load_jsonl(data / "pool.jsonl")
+    owners = np.array([r["user"] for r in pool])
+    own = {u: load_jsonl(data / f"own_user{u}.jsonl") for u in targets}
+    vectors = np.load(reps / "emb_y_pool.npy")
+    queries = np.load(reps / "emb_y_panel.npy")
+    sizes = [len(own[u]) for u in targets]
+    if len(queries) != sum(sizes) or len(vectors) != len(pool):
+        raise ValueError("Invalid embeddings")
+    queries = dict(zip(targets, np.split(queries, np.cumsum(sizes)[:-1])))
+    weights = np.load(data / "user_weights.npy")
+    z = np.load(data / "train_z_scores.npy")
+    diffs = np.stack([z[r["prompt_row"], r["chosen_idx"]] -
+                      z[r["prompt_row"], r["rejected_idx"]] for r in pool])
+    test = load_jsonl(data / "test.jsonl")[:cfg["test_prompt_limit"]]
+    ztest = np.load(data / "test_z_scores.npy")[:len(test)]
+    tok = load_tokenizer(cfg)
+    log(out.name, device(), cfg["model_name"], len(test), "test prompts")
+    for user in args.users:
+        q = queries[user]
+        selections = dict(own=[], random=np.random.default_rng(seed+2).choice(len(pool), k, replace=False),
+                          emb_user=retrieve.user_level(vectors, owners, q, k, np.random.default_rng(seed+3))[0],
+                          mean=retrieve.sample_level_mean(vectors, q, k)[0],
+                          maxsim=retrieve.sample_level(vectors, q, k)[0])
+        mask = eval_pair_mask(cfg, ztest, weights, user, cfg["n_pool_users"])
+        for method in args.methods:
+            name = f"{user}_{method}"
+            record = out / f"{name}.json"
+            if record.exists():
+                continue
+            ids = selections[method]
+            if method != "own" and (len(ids) != k or len(set(ids)) != k):
+                raise ValueError("Incomplete selection")
+            log(name, "starting")
+            set_seed(seed)
+            saved = out / f"{name}_adapter"
+            if not args.pilot and user == 100 and method == "own" and device() == "mps":
+                prior = ROOT / "runs/mps_own_user100"
+                if prior.exists():
+                    old = load_json(prior / "training_config.json")
+                    if any(old[key] != cfg[key] for key in old if key != "eval_batch"):
+                        raise ValueError("Adapter training settings differ")
+                    saved = prior
+            if (saved / "training_config.json").exists():
+                model = add_lora(cfg, load_base(cfg), str(saved), trainable=False)
+            else:
+                model = add_lora(cfg, load_base(cfg))
+                hist = dpo.train(cfg, model, tok, own[user] + [pool[i] for i in ids], seed, log=log)
+                if hist[-1]["skipped"]:
+                    raise RuntimeError("Training skipped updates")
+                model.save_pretrained(saved)
+                save_json(hist, saved / "history.json")
+                save_json(cfg, saved / "training_config.json")
+            ref = score(cfg, model, tok, test, out / "reference.npy", False)
+            policy = score(cfg, model, tok, test, out / f"{name}.npy", True)
+            metrics = accuracy(cfg["beta"]*(policy-ref), ztest, weights[user],
+                               weights[:cfg["n_pool_users"]].mean(0), cfg["tie_margin"], mask)
+            metrics.update(target_user=user, method=method,
+                           agreement=float((diffs[ids] @ weights[user] > 0).mean()) if len(ids) else None,
+                           pool_indices=list(map(int, ids)))
+            tmp = record.with_suffix(".tmp")
+            save_json(metrics, tmp)
+            tmp.replace(record)
+            log(name, "accuracy", metrics["acc_all"])
+            del model
+            gc.collect()
+            if device() == "mps":
+                torch.mps.empty_cache()
+
+
+if __name__ == "__main__":
+    main()
