@@ -1,0 +1,13 @@
+method,baseline,wins,ties,gap_pp,lower_95_pp,upper_95_pp
+emb_user,own,8,0,3.5314,-0.5920,7.1331
+grad_sample,own,9,0,3.4503,1.5626,5.2580
+grad_user,own,7,0,4.5001,1.6926,7.1695
+maxsim,own,8,0,3.4745,0.2477,6.3603
+mean,own,6,0,2.6361,-0.3791,5.3703
+random,own,4,0,-2.6158,-5.5751,0.2128
+two_stage,own,9,0,4.1706,2.0180,6.1912
+emb_user,maxsim,7,0,0.0569,-3.2089,2.7372
+grad_user,emb_user,5,0,0.9687,-2.6053,4.5311
+grad_sample,mean,7,0,0.8142,-1.7794,3.3501
+grad_sample,maxsim,7,0,-0.0242,-3.8558,3.5126
+grad_user,two_stage,7,0,0.3295,-1.7473,2.2840

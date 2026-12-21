@@ -16,6 +16,30 @@ from plr.evaluate import accuracy, eval_pair_mask, score_responses
 from plr.model import add_lora, load_base, load_tokenizer, device
 
 
+GRADIENT_METHODS = ("grad_user", "grad_sample", "two_stage")
+
+
+def gradient_selections(cfg, owners, vectors, q, gradients, gq):
+    """Use a common gradient space and the original mean scoring rule."""
+    k = cfg["K"]
+    if not retrieve.finite_rows(gq).any():
+        raise ValueError("No finite target gradients")
+    selections = {
+        "grad_user": retrieve.user_level(gradients, owners, gq, k,
+                                         np.random.default_rng(cfg["seed"] + 3))[0],
+        "grad_sample": retrieve.sample_level_mean(gradients, gq, k)[0],
+        "two_stage": retrieve.two_stage(vectors, q, gradients, gq, owners, k,
+                                        cfg["two_stage_users"], rule="mean")[0],
+    }
+    for name, ids in selections.items():
+        if len(set(ids)) != k:
+            raise ValueError(f"Insufficient candidates for {name}")
+        # User-level retrieval scores whole users, then takes their original records.
+        if name != "grad_user" and not retrieve.finite_rows(gradients[ids]).all():
+            raise ValueError(f"Nonfinite sample selected for {name}")
+    return selections
+
+
 def log(*args):
     print(time.strftime("%H:%M:%S"), *args, flush=True)
 
@@ -44,7 +68,7 @@ def main():
     parser.add_argument("--pilot", action="store_true")
     parser.add_argument("--users", type=int, nargs="+", default=[100, 101, 102])
     parser.add_argument("--methods", nargs="+", default=["own", "random", "mean", "maxsim", "emb_user"],
-                        choices=["own", "random", "mean", "maxsim", "emb_user"])
+                        choices=["own", "random", "mean", "maxsim", "emb_user", *GRADIENT_METHODS])
     args = parser.parse_args()
     cfg = load_json(ROOT / "configs/contested.json")
     base = ROOT / cfg["out_dir"]
@@ -77,6 +101,15 @@ def main():
     if len(queries) != sum(sizes) or len(vectors) != len(pool):
         raise ValueError("Invalid embeddings")
     queries = dict(zip(targets, np.split(queries, np.cumsum(sizes)[:-1])))
+    use_grad = bool(set(args.methods).intersection(GRADIENT_METHODS))
+    if use_grad:
+        if args.pilot:
+            parser.error("Gradient shards belong to the full model")
+        gradients = np.concatenate([np.load(reps / f"gradient_{i}.npy") for i in range(4)])
+        gq = np.load(reps / "gradient_queries.npy")
+        if gradients.shape != (len(pool), cfg["proj_dim"]) or gq.shape != (sum(sizes), cfg["proj_dim"]):
+            raise ValueError("Gradient feature shape mismatch")
+        grad_queries = dict(zip(targets, np.split(gq, np.cumsum(sizes)[:-1])))
     weights = np.load(data / "user_weights.npy")
     z = np.load(data / "train_z_scores.npy")
     diffs = np.stack([z[r["prompt_row"], r["chosen_idx"]] -
@@ -91,6 +124,8 @@ def main():
                           emb_user=retrieve.user_level(vectors, owners, q, k, np.random.default_rng(seed+3))[0],
                           mean=retrieve.sample_level_mean(vectors, q, k)[0],
                           maxsim=retrieve.sample_level(vectors, q, k)[0])
+        if use_grad:
+            selections.update(gradient_selections(cfg, owners, vectors, q, gradients, grad_queries[user]))
         mask = eval_pair_mask(cfg, ztest, weights, user, cfg["n_pool_users"])
         for method in args.methods:
             name = f"{user}_{method}"

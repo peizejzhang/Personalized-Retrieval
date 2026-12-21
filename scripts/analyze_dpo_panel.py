@@ -46,7 +46,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot", action="store_true")
     parser.add_argument("--users", type=int, nargs="+", default=[100, 101, 102])
+    parser.add_argument("--gradients", action="store_true")
     args = parser.parse_args()
+    methods = METHODS + (["grad_user", "grad_sample", "two_stage"] if args.gradients else [])
     label = "dpo_pilot" if args.pilot else "dpo_full"
     work = ROOT / "runs" / label
     settings = json.loads((work / "settings.json").read_text())
@@ -56,7 +58,7 @@ def main():
     details, correlations = [], []
     for u in args.users:
         rows = []
-        for m in ["own"] + METHODS:
+        for m in ["own"] + methods:
             r = json.loads((work / f"{u}_{m}.json").read_text())
             if r["target_user"] != u or r["method"] != m or not np.isfinite(r["acc_all"]):
                 raise ValueError(f"Invalid result for {u} {m}")
@@ -73,10 +75,10 @@ def main():
         details.extend(rows)
         correlations.append(dict(user=u, **compare(rows[1:])))
     out = ROOT / "analysis" / label
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     write_csv(out / "scores.csv", details)
     write_csv(out / "within_user.csv", correlations)
-    for m in ["own"] + METHODS:
+    for m in ["own"] + methods:
         scores = [r["accuracy"] for r in details if r["method"] == m]
         print(m, np.mean(scores))
     print(correlations)

@@ -4,15 +4,14 @@ CSC2508 course project (Peize Zhang, Siyi Zhu).
 
 ## Latest results
 
-Across all ten reserved users, Embedding User and MaxSim reached **58.86%**
-and **58.80%** mean held-out preference accuracy, respectively. Both improved
-on Own (55.33%) for eight users. Retrieval agreement and test accuracy agreed
-on 48 of 60 within-user method comparisons.
+The [eight-method panel](analysis/gradient_100_109_seed0/README.md) covers 80
+evaluations across ten synthetic users. Gradient User reached **59.83%**
+mean preference accuracy and Two-stage reached **59.50%**, compared with
+55.33% for Own. Gradient User beat Embedding User for five of ten users.
+All runs used one training seed.
 
-See the [verified ten-user results](analysis/dpo_100_109_seed0/README.md)
-for the five-method comparison, uncertainty estimates and limitations.
-The [first three users](analysis/dpo_100_102_seed0/README.md) are included
-in this panel. Sections 2–3 describe the original single-user experiment.
+The [five-method panel](analysis/dpo_100_109_seed0/README.md) is included in
+the expanded comparison. Sections 2–3 describe the original single-user run.
 
 ## 1. Research question
 
@@ -127,7 +126,7 @@ The full table with every metric and cost is in `results/summary.md` (and `summa
 
 * **Low absolute accuracy.** The oracle reaches only 0.662, so the 1.5B model with a short LoRA-DPO
   run is a ceiling on every method.
-* **Limited replication.** The embedding panel covers ten users at one seed. Gradient and two-stage results cover only user 100.
+* **Limited replication.** The eight-method panel covers ten synthetic users at one seed.
 * **The filter is a design choice that needs justification.** On unfiltered data, most pairs are
   ones nearly everyone agrees on, and other users' data pulls the model towards the majority, so the
   comparison between retrieval methods is weak there.
@@ -439,3 +438,35 @@ Indices 15–49 cover users 103–109. Keep the trailing ten argument when
 retrying a single failed index. The shared reference is compared with the
 original export before each job. The final job verifies all 50 results and
 writes scores.csv and within_user.csv to the ten-user export directory.
+
+### Gradient and two-stage extension
+
+Start with the same staged data, environment and verified ten-user results.
+Run the following in the login directory. Keep the previous scratch directory
+available until the new panel finishes.
+
+```bash
+sbatch --array=0 slurm/gradient_features.sbatch "$stage" queries
+# After the query job reports FEATURES COMPLETE and exits successfully:
+bash slurm/submit_gradients.sh "$stage"
+bash slurm/gradient_status.sh "$stage"
+```
+
+The query job trains a shared one-epoch warmup on a seeded 5% pool sample
+and encodes all target pairs using the projected DPO loss gradients. Four
+contiguous pool shards share this checkpoint and projection seed. Concatenation
+in index order restores the original pool order. Each shard is saved separately.
+The first training job waits for all shards. Its success releases the remaining
+29 jobs with at most two running concurrently. Index 3 times the user offset
+plus 0, 1 or 2 selects gradient user, gradient sample or two-stage retrieval.
+All use the previous seed, reference scores and K=500. The two-stage method
+shortlists 20 users by response embeddings before gradient sample ranking.
+The warmup adapter is only used for retrieval. Each DPO run starts from a
+new adapter on the base model.
+
+The gradient export contains the 30 new results, feature timing metadata
+and a copy of the shared reference. The final job verifies the combined 80
+evaluations and writes the eight-method tables. The original ten-user
+export remains separate. If a job fails, inspect the log before resubmitting.
+Slurm cancels dependent jobs on failed prerequisites. Completed feature
+shards, adapters and score blocks can be reused with unchanged settings.

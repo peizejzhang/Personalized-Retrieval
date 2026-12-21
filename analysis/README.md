@@ -1,5 +1,7 @@
 # Experiment results
 
+- [Eight-method comparison](gradient_100_109_seed0/README.md) covers all 80 verified evaluations, including the 50 below.
+
 - [Ten-user DPO evaluation](dpo_100_109_seed0/README.md) includes all 50 verified results.
 - [Three-user DPO evaluation](dpo_100_102_seed0/README.md) covers the 1.5B model and five methods.
 - [Pilot evaluation](dpo_pilot/README.md) covers the smaller 0.5B pipeline check.
