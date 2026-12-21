@@ -88,3 +88,24 @@ def train(cfg, model, tok, records, seed, log=print):
         log(f"skipped {len(skipped)} micro-batches/steps with non-finite values")
     hist.append(dict(skipped=skipped))
     return hist
+
+
+@torch.no_grad()
+def pair_accuracy(cfg, model, tok, records):
+    """Implicit-reward accuracy on (training) pairs after training: fraction of pairs where
+    beta * [(log pi - log ref)(y+) - (log pi - log ref)(y-)] > 0."""
+    enc = Encoder(cfg, tok)
+    micro = max(1, cfg["eval_batch"] // 2)
+    refs = ref_logprobs(model, enc, records, micro)
+    model.eval()
+    margins = []
+    for s in range(0, len(records), micro):
+        b = records[s: s + micro]
+        ids, att, m = enc.batch([(r["prompt"], r["chosen"]) for r in b] + [(r["prompt"], r["rejected"]) for r in b])
+        lp = seq_logprob(model, ids, att, m).float().cpu()
+        for k in range(len(b)):
+            rc, rr = refs[s + k]
+            margins.append(float((lp[k] - rc) - (lp[len(b) + k] - rr)))
+    mg = torch.tensor(margins)
+    return dict(train_pair_acc=float((mg > 0).float().mean()), train_pair_n=len(margins),
+                train_nonfinite=int((~torch.isfinite(mg)).sum()))

@@ -28,7 +28,9 @@ def main():
     m = a.method
     set_seed(cfg["seed"])
     dd, rep = out_dir(cfg, "data"), out_dir(cfg, "reps")
-    res_dir = out_dir(cfg, tagged(cfg, "results"))
+    # result_tag only renames the results folder (e.g. hyper-parameter sweeps), so the
+    # selections and representations of the base run are reused.
+    res_dir = out_dir(cfg, tagged(cfg, "results") + (f"_{cfg['result_tag']}" if cfg.get("result_tag") else ""))
     stats = load_json(os.path.join(dd, "stats.json"))
     tgt = stats["target_users"][cfg["target_user_index"]]
     pool = load_jsonl(os.path.join(dd, "pool.jsonl"))
@@ -95,6 +97,12 @@ def main():
         hist = dpo.train(cfg, model, tok, train_recs, cfg["seed"], log=log)
         out["train_s"] = time.perf_counter() - t0
         out["train_history"] = hist
+        out["epochs"], out["lr"] = cfg["epochs"], cfg["lr"]
+        if cfg.get("eval_train_acc", True):
+            t0 = time.perf_counter()
+            out.update(dpo.pair_accuracy(cfg, model, tok, train_recs))
+            out["train_eval_s"] = time.perf_counter() - t0
+            log(f"train pair accuracy {out['train_pair_acc']:.3f} on {out['train_pair_n']} pairs")
         t0 = time.perf_counter()
         pol = score_responses(cfg, model, tok, test, use_adapter=True)
         out["eval_s"] = time.perf_counter() - t0
@@ -104,6 +112,13 @@ def main():
             log(f"WARNING {out['n_nonfinite_test_scores']} non-finite test rewards")
         np.save(os.path.join(res_dir, f"{m}_test_reward.npy"), reward)
         out.update(accuracy(reward, z_test, W[tgt], w_pop, cfg["tie_margin"], mask))
+        # extra reference: rank test responses by the trained policy's own log-likelihood
+        from plr.model import Encoder
+        enc = Encoder(cfg, tok)
+        ntok = np.array([[len(enc.encode(r["prompt"], y)[0]) - enc.encode(r["prompt"], y)[1] for y in r["responses"]]
+                         for r in test])
+        out["policy_logprob_sum"] = accuracy(pol, z_test, W[tgt], w_pop, cfg["tie_margin"], mask)
+        out["policy_logprob_mean"] = accuracy(pol / ntok, z_test, W[tgt], w_pop, cfg["tie_margin"], mask)
     save_json(out, os.path.join(res_dir, f"{m}.json"))
     log(m, {k: v for k, v in out.items() if k.startswith("acc") or k.startswith("n_")})
 

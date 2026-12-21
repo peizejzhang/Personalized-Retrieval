@@ -15,5 +15,9 @@ export HF_HOME="${HF_HOME:-$REPO_DIR/hf_cache}"
 export HF_HUB_DISABLE_XET=1
 export TOKENIZERS_PARALLELISM=false
 export PYTHONUNBUFFERED=1
-source "$VENV_DIR/bin/activate"
+# Activate without bin/activate: that script hard-codes the path where the venv was created,
+# so this keeps working after the whole directory is moved (e.g. to a new scratch dir).
+export VIRTUAL_ENV="$VENV_DIR"
+export PATH="$VENV_DIR/bin:$PATH"
+unset PYTHONHOME
 cd "$REPO_DIR"
