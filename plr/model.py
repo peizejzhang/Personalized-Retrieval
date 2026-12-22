@@ -18,6 +18,8 @@ def load_tokenizer(cfg):
 
 def load_base(cfg):
     dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
+    if cfg.get("model_dtype") == "float32":
+        dtype = torch.float32
     m = AutoModelForCausalLM.from_pretrained(cfg["model_name"], dtype=dtype)
     m.to(device())
     m.config.use_cache = False
