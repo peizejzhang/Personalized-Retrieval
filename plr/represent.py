@@ -49,7 +49,7 @@ class RademacherProjector:
         return out
 
 
-def grad_records(cfg, model, tok, records, timing, log=print):
+def grad_records(cfg, model, tok, records, timing, log=print, *, pool_direction=False):
     """Projected per-record DPO-loss gradients w.r.t. LoRA parameters (model = warmup θ0)."""
     from .common import timer
 
@@ -67,11 +67,16 @@ def grad_records(cfg, model, tok, records, timing, log=print):
             batch = records[s0: s0 + B]
             for k, r in enumerate(batch):
                 ids, att, m = enc.batch([(r["prompt"], r["chosen"]), (r["prompt"], r["rejected"])])
-                with torch.no_grad(), model.disable_adapter():
-                    ref = seq_logprob(model, ids, att, m)
+                if not pool_direction:
+                    with torch.no_grad(), model.disable_adapter():
+                        ref = seq_logprob(model, ids, att, m)
                 model.zero_grad(set_to_none=True)
                 lp = seq_logprob(model, ids, att, m)
-                loss, _ = dpo_loss(lp[0:1], lp[1:2], ref[0:1], ref[1:2], cfg["beta"])
+                if pool_direction:
+                    # Only for per-record cosine scoring. Preserve the negative sign.
+                    loss = lp[1:2] - lp[0:1]
+                else:
+                    loss, _ = dpo_loss(lp[0:1], lp[1:2], ref[0:1], ref[1:2], cfg["beta"])
                 if not torch.isfinite(loss).all():
                     buf[k] = float("nan")  # excluded at retrieval time, counted in the log
                     continue

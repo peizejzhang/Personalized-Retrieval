@@ -69,9 +69,13 @@ def main():
     parser.add_argument("--users", type=int, nargs="+", default=[100, 101, 102])
     parser.add_argument("--methods", nargs="+", default=["own", "random", "mean", "maxsim", "emb_user"],
                         choices=["own", "random", "mean", "maxsim", "emb_user", *GRADIENT_METHODS])
+    parser.add_argument("--cost-work", type=Path, help="Original gradient panel for a diagnostic rerun")
     args = parser.parse_args()
+    if args.cost_work and (args.pilot or len(args.users) != 1 or len(args.methods) != 1
+                           or args.methods[0] not in ("grad_sample", "two_stage")):
+        parser.error("Select one full-size user and one sample-scoring method")
     cfg = load_json(ROOT / "configs/contested.json")
-    base = ROOT / cfg["out_dir"]
+    base = (args.cost_work or ROOT) / cfg["out_dir"]
     data, reps = base / "data", base / "reps"
     cfg.update(micro_pairs=1, mps_bf16=True, eval_batch=2)
     if args.pilot:
@@ -81,13 +85,30 @@ def main():
             cfg[key] = small[key]
         cfg.update(K=32, test_prompt_limit=32, mps_bf16=False)
     out = ROOT / "runs" / ("dpo_pilot" if args.pilot else "dpo_full")
+    if args.cost_work:
+        out = args.cost_work / "runs/dpo_direction"
     out.mkdir(exist_ok=True)
     manifest = out / "settings.json"
     settings = dict(cfg, device=device())
+    if args.cost_work:
+        previous = args.cost_work / "runs/dpo_full"
+        if settings != load_json(previous / "settings.json"):
+            raise ValueError("DPO settings differ from baseline")
+        reference = previous / "reference.npy"
+        if not np.isfinite(np.load(reference)).all():
+            raise ValueError("Invalid baseline reference")
+        try:
+            (out / "reference.npy").symlink_to(reference.resolve())
+        except FileExistsError:
+            if (out / "reference.npy").resolve() != reference.resolve():
+                raise ValueError("Unexpected diagnostic reference")
     if manifest.exists() and load_json(manifest) != settings:
         raise ValueError("Incompatible run settings")
     if not manifest.exists():
-        save_json(settings, manifest)
+        import os
+        temp_manifest = out / f".settings-{os.getpid()}-{time.time_ns()}.tmp"
+        save_json(settings, temp_manifest)
+        temp_manifest.replace(manifest)
     k, seed = cfg["K"], cfg["seed"]
     targets = load_json(data / "stats.json")["target_users"]
     if not set(args.users) <= set(targets):
@@ -101,7 +122,7 @@ def main():
     if len(queries) != sum(sizes) or len(vectors) != len(pool):
         raise ValueError("Invalid embeddings")
     queries = dict(zip(targets, np.split(queries, np.cumsum(sizes)[:-1])))
-    use_grad = bool(set(args.methods).intersection(GRADIENT_METHODS))
+    use_grad = not args.cost_work and bool(set(args.methods).intersection(GRADIENT_METHODS))
     if use_grad:
         if args.pilot:
             parser.error("Gradient shards belong to the full model")
@@ -126,6 +147,15 @@ def main():
                           maxsim=retrieve.sample_level(vectors, q, k)[0])
         if use_grad:
             selections.update(gradient_selections(cfg, owners, vectors, q, gradients, grad_queries[user]))
+        if args.cost_work:
+            from cost_selection import validated_selection
+            method = args.methods[0]
+            ids = validated_selection(cfg, args.cost_work, user, method)
+            baseline = load_json(previous / f"{user}_{method}.json")
+            if np.array_equal(ids, baseline["pool_indices"]):
+                log("Identical training order. Reuse baseline accuracy", baseline["acc_all"])
+                continue
+            selections[method] = ids
         mask = eval_pair_mask(cfg, ztest, weights, user, cfg["n_pool_users"])
         for method in args.methods:
             name = f"{user}_{method}"

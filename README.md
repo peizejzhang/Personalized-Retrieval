@@ -4,6 +4,11 @@ CSC2508 course project (Peize Zhang, Siyi Zhu).
 
 ## Latest results
 
+The [gradient cost study](analysis/gradient_cost/README.md) compares 20 reruns
+with matched baselines. Pool gradient GPU time fell by 25.55% for Gradient
+Sample and 39.70% for cached Two-stage across ten targets. Mean test accuracy
+changed by +0.13 and -0.21 percentage points respectively.
+
 The [eight-method panel](analysis/gradient_100_109_seed0/README.md) covers 80
 evaluations across ten synthetic users. Gradient User reached **59.83%**
 mean preference accuracy and Two-stage reached **59.50%**, compared with

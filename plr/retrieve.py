@@ -62,14 +62,11 @@ def two_stage(emb_pool, emb_q, grad_pool, grad_q, pool_users, K, n_users, rule="
     """Stage 1: shortlist n_users by embedding user-level similarity.
     Stage 2: gradient sample-level top-K among the shortlisted users' records."""
     t = time.perf_counter()
-    users, means = user_means(emb_pool, pool_users)
-    sims = _unit(means) @ _unit(emb_q[finite_rows(emb_q)].mean(0)[None])[0]
-    short = users[np.argsort(-sims, kind="stable")[:n_users]]
-    cand = np.flatnonzero(np.isin(pool_users, short))
+    short, cand = shortlist(emb_pool, emb_q, pool_users, n_users)
     f = sample_level_mean if rule == "mean" else sample_level
     sel, info = f(grad_pool, grad_q, K, cand)
     lat = time.perf_counter() - t
-    return sel, dict(comparisons=int(len(users) + info["comparisons"]), latency_s=lat,
+    return sel, dict(comparisons=int(len(np.unique(pool_users)) + info["comparisons"]), latency_s=lat,
                      shortlist=short.tolist(), n_candidates=int(len(cand)))
 
 
@@ -82,3 +79,12 @@ def sample_level_mean(pool_vecs, q_vecs, K, candidate_ids=None):
     score = np.where(finite_rows(pool_vecs[cand]), s, -np.inf)
     top = cand[np.argsort(-score, kind="stable")[:K]]
     return top, dict(comparisons=int(len(cand)), latency_s=time.perf_counter() - t)
+
+
+def shortlist(emb_pool, emb_q, pool_users, n_users):
+    """Return shortlisted users and global pool positions before computing gradients."""
+    users, means = user_means(emb_pool, pool_users)
+    sims = _unit(means) @ _unit(emb_q[finite_rows(emb_q)].mean(0)[None])[0]
+    short = users[np.argsort(-sims, kind="stable")[:n_users]]
+    cand = np.flatnonzero(np.isin(pool_users, short))
+    return short, cand
