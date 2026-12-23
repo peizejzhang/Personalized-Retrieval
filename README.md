@@ -4,6 +4,11 @@ CSC2508 course project (Peize Zhang, Siyi Zhu).
 
 ## Latest results
 
+The [shortlist ablation](analysis/shortlist/README.md) varies the embedding
+filter from 10 to 100 source users. At 20 users, the reranker considers
+1,806 pairs on average and recovers 24.42% of the global gradient top 500.
+Mean label agreement peaks at 68.90% with 40 users.
+
 The [gradient cost study](analysis/gradient_cost/README.md) compares 20 reruns
 with matched baselines. Pool gradient GPU time fell by 25.55% for Gradient
 Sample and 39.70% for cached Two-stage across ten targets. Mean test accuracy

@@ -70,7 +70,10 @@ def main():
     parser.add_argument("--methods", nargs="+", default=["own", "random", "mean", "maxsim", "emb_user"],
                         choices=["own", "random", "mean", "maxsim", "emb_user", *GRADIENT_METHODS])
     parser.add_argument("--cost-work", type=Path, help="Original gradient panel for a diagnostic rerun")
+    parser.add_argument("--shortlist", type=int, choices=(10, 40, 60, 80))
     args = parser.parse_args()
+    if args.shortlist and (args.pilot or args.cost_work or args.methods != ["two_stage"]):
+        parser.error("--shortlist requires full-size --methods two_stage")
     if args.cost_work and (args.pilot or len(args.users) != 1 or len(args.methods) != 1
                            or args.methods[0] not in ("grad_sample", "two_stage")):
         parser.error("Select one full-size user and one sample-scoring method")
@@ -87,11 +90,13 @@ def main():
     out = ROOT / "runs" / ("dpo_pilot" if args.pilot else "dpo_full")
     if args.cost_work:
         out = args.cost_work / "runs/dpo_direction"
+    if args.shortlist:
+        out = ROOT / "runs" / f"shortlist_{args.shortlist}"
     out.mkdir(exist_ok=True)
     manifest = out / "settings.json"
     settings = dict(cfg, device=device())
-    if args.cost_work:
-        previous = args.cost_work / "runs/dpo_full"
+    if args.cost_work or args.shortlist:
+        previous = (args.cost_work or ROOT) / "runs/dpo_full"
         if settings != load_json(previous / "settings.json"):
             raise ValueError("DPO settings differ from baseline")
         reference = previous / "reference.npy"
@@ -102,6 +107,8 @@ def main():
         except FileExistsError:
             if (out / "reference.npy").resolve() != reference.resolve():
                 raise ValueError("Unexpected diagnostic reference")
+    if args.shortlist:
+        cfg["two_stage_users"] = settings["two_stage_users"] = args.shortlist
     if manifest.exists() and load_json(manifest) != settings:
         raise ValueError("Incompatible run settings")
     if not manifest.exists():
