@@ -4,7 +4,7 @@
 
 A new user has labeled only 19–20 response pairs. Which 500 examples should we borrow from other users? We study two choices on [PersonalLLM](https://huggingface.co/datasets/namkoong-lab/PersonalLLM) — how to represent a preference (text embeddings or training gradients) and what to retrieve (whole user histories or individual records).
 
-**Gradient User achieved the highest mean accuracy at 59.83%**, up 4.50 percentage points over training on the target history alone. Random borrowing lowered accuracy by 2.62 points. Gradient User beat Embedding User for only five of ten targets. The paired 95% interval for their mean difference spanned −2.61 to +4.53 points.
+**User-Grad achieved the highest mean accuracy at 59.83%**, up 4.50 percentage points over training on the target history alone. Random borrowing lowered accuracy by 2.62 points. User-Grad beat User-Emb for only five of ten targets. The paired 95% interval for their mean difference spanned −2.61 to +4.53 points.
 
 ## From user history to personalized model
 
@@ -18,34 +18,34 @@ flowchart LR
     D --> E["Test on held-out<br/>contested pairs"]
 ```
 
-The diagram shows the six similarity-based methods. **Own** (Own-Only) skips borrowing. **Random** samples 500 records uniformly from the pool. Both use the same training procedure as the retrieval methods.
+The diagram shows the six similarity-based methods. **Own-Only** (`own`) skips borrowing. **Random** (`random`) samples 500 records uniformly from the pool. Both use the same training procedure as the retrieval methods.
 
 | Representation | Rank source users | Rank individual records |
 |---|---|---|
-| Response embeddings | User-Emb → Embedding User (`emb_user`) | Sample-Emb → Mean (`mean`), MaxSim variant (`maxsim`) |
-| DPO gradients | User-Grad → Gradient User (`grad_user`) | Sample-Grad → Gradient Sample (`grad_sample`) |
+| Response embeddings | User-Emb (`emb_user`) | Sample-Emb (Mean) (`mean`), Sample-Emb (MaxSim) (`maxsim`) |
+| DPO gradients | User-Grad (`grad_user`) | Sample-Grad (`grad_sample`) |
 
 - **Embeddings.** Subtract the rejected response's embedding from the chosen response's embedding using frozen BGE-small-en-v1.5. Each record becomes a 384-dimensional vector.
 - **Gradients.** Train a shared adapter for one epoch on 452 randomly selected pool records. Compute each record's DPO loss gradient with respect to the LoRA parameters and project it to 2,048 dimensions with a fixed Rademacher projection.
-- **Ranking.** User methods compare each source user's mean vector to the target mean by cosine similarity and take records in user rank order until the budget is full. Sample methods compare each record to the target mean. MaxSim instead uses the highest similarity to any single target record.
-- **Two-Stage** (`two_stage`) combines the two representations. Embedding User shortlists 20 users, then Gradient Sample reranks their records to select 500.
+- **Ranking.** User methods compare each source user's mean vector to the target mean by cosine similarity and take records in user rank order until the budget is full. Sample methods compare each record to the target mean. Sample-Emb (MaxSim) instead uses the highest similarity to any single target record.
+- **Two-Stage** (`two_stage`) combines the two representations. User-Emb shortlists 20 users, then Sample-Grad reranks their records to select 500.
 
 ## Main results
 
-Each row averages ten models, one per target user. **Agreement** measures how often the target would choose the source user's preferred response on borrowed pairs. **Accuracy** measures how often the trained model assigns higher implicit reward to the target's preferred response on held-out pairs. Ties earn half credit. Changes use unrounded accuracies, and wins count targets that improved over Own.
+Each row averages ten models, one per target user. **Agreement** measures how often the target would choose the source user's preferred response on borrowed pairs. **Accuracy** measures how often the trained model assigns higher implicit reward to the target's preferred response on held-out pairs. Ties earn half credit. Changes use unrounded accuracies, and wins count targets that improved over Own-Only.
 
-| Method | Agreement | Accuracy | Change vs Own (pp) | Wins |
+| Method | Agreement | Accuracy | Change vs Own-Only (pp) | Wins |
 |---|---:|---:|---:|---:|
-| Own | — | 55.33% | — | — |
+| Own-Only | — | 55.33% | — | — |
 | Random | 51.56% | 52.71% | −2.62 | 4/10 |
-| Mean | 63.10% | 57.96% | +2.64 | 6/10 |
-| MaxSim | 61.60% | 58.80% | +3.47 | 8/10 |
-| Embedding User | 59.48% | 58.86% | +3.53 | 8/10 |
-| Gradient User | **69.34%** | **59.83%** | **+4.50** | 7/10 |
-| Gradient Sample | 66.86% | 58.78% | +3.45 | **9/10** |
-| Two-stage | 68.14% | 59.50% | +4.17 | **9/10** |
+| Sample-Emb (Mean) | 63.10% | 57.96% | +2.64 | 6/10 |
+| Sample-Emb (MaxSim) | 61.60% | 58.80% | +3.47 | 8/10 |
+| User-Emb | 59.48% | 58.86% | +3.53 | 8/10 |
+| User-Grad | **69.34%** | **59.83%** | **+4.50** | 7/10 |
+| Sample-Grad | 66.86% | 58.78% | +3.45 | **9/10** |
+| Two-Stage | 68.14% | 59.50% | +4.17 | **9/10** |
 
-The averages hide individual differences. Embedding User and MaxSim finished just 0.06 points apart overall. For user 107, Embedding User reached 43.22%, compared with 53.65% for Own and 54.38% for MaxSim.
+The averages hide individual differences. User-Emb and Sample-Emb (MaxSim) finished just 0.06 points apart overall. For user 107, User-Emb reached 43.22%, compared with 53.65% for Own-Only and 54.38% for Sample-Emb (MaxSim).
 
 [Per-user scores](analysis/gradient_100_109_seed0/scores.csv) · [Paired comparisons](analysis/gradient_100_109_seed0/README.md) · [All studies](analysis/README.md)
 
@@ -53,7 +53,7 @@ The averages hide individual differences. Embedding User and MaxSim finished jus
 
 - **Label quality.** We fixed 500 borrowed pairs per target and varied how many target labels we randomly flipped. Mean accuracy rose from 53.18% at 50% agreement to 64.02% at 100% agreement. Real users can disagree systematically, so the curve is a controlled comparison. [Protocol and 60 runs](experiments/label_agreement/analysis/label_agreement/README.md)
 - **Candidate count.** Filtering to 20 source users left about 1,806 pairs to rerank by gradient similarity. This recovered 24.42% of the global top 500 and yielded 59.50% accuracy. [Six shortlist sizes](analysis/shortlist/README.md)
-- **Compute cost.** Across ten targets, optimized Gradient Sample and cached Two-stage reduced pool gradient GPU time by 25.55% and 39.70%, respectively. Mean accuracy changed by +0.13 and −0.21 points. [Timing and matched reruns](analysis/gradient_cost/README.md)
+- **Compute cost.** Across ten targets, optimized Sample-Grad and cached Two-Stage reduced pool gradient GPU time by 25.55% and 39.70%, respectively. Mean accuracy changed by +0.13 and −0.21 points. [Timing and matched reruns](analysis/gradient_cost/README.md)
 - **Additional baselines.** Compare [linear reward models](analysis/linear_baseline/README.md) and [policy log-likelihood scoring for user 100](analysis/policy_loglik_user100/README.md).
 
 ![Mean held-out accuracy by controlled label agreement with retrieval methods overlaid](experiments/label_agreement/analysis/label_agreement/fig_curve.png)
