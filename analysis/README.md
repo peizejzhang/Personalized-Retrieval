@@ -1,10 +1,16 @@
 # Experiment results
 
+- [Shortlist sizes](shortlist/README.md) compare retrieval recall, agreement and accuracy.
+- [Gradient cost](gradient_cost/README.md) reports timing and accuracy for matched reruns.
+- [Controlled agreement](../experiments/label_agreement/README.md) includes 60 runs with fixed borrowed pairs.
+
 - [Eight-method comparison](gradient_100_109_seed0/README.md) covers all 80 verified evaluations, including the 50 below.
 
 - [Ten-user DPO evaluation](dpo_100_109_seed0/README.md) includes all 50 verified results.
 - [Three-user DPO evaluation](dpo_100_102_seed0/README.md) covers the 1.5B model and five methods.
 - [Pilot evaluation](dpo_pilot/README.md) covers the smaller 0.5B pipeline check.
+- [Linear and training-free baselines](linear_baseline/README.md) for the same ten users.
+- [Policy log-likelihood metric](policy_loglik_user100/README.md) for user 100.
 - The sections below cover the archived user 100 run and ten-user retrieval diagnostics.
 
 ## Archived run for user 100
