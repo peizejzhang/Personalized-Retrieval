@@ -1,4 +1,6 @@
-# A Comparative Study of Cross-User Data Retrieval for Personalized LLM Fine-Tuning
+# Personalized Retrieval
+
+**A Comparative Study of Cross-User Data Retrieval for Personalized LLM Fine-Tuning**
 
 *CSC2508 · [Main results](#main-results) · [Experiment archive](analysis/README.md) · [Reproduction guide](REPRODUCTION.md#local-verification-and-repeated-training)*
 
